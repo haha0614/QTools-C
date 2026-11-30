@@ -175,6 +175,27 @@ const routes = [
     ]
   },
 
+  // ---------- 媒体站 v2 布局原型（顶层独立外壳：顶部导航，不套 AppShell） ----------
+  // 原型阶段只挂两页：视频库列表 / 视频详情；数据仍走现有 /api/media/*，后端不动。
+  {
+    path: '/v2',
+    component: () => import('../layouts/MediaShell.vue'),
+    children: [
+      {
+        path: '',
+        name: 'V2Library',
+        component: () => import('../views/media/v2/LibraryPage.vue'),
+        meta: { title: '媒体库 · 视频' }
+      },
+      {
+        path: 'videos/:id',
+        name: 'V2Video',
+        component: () => import('../views/media/v2/VideoDetailPage.vue'),
+        meta: { title: '视频详情' }
+      }
+    ]
+  },
+
   // 兼容迁移期曾用过的顶层路径（页面内部链接、书签）
   { path: '/video', redirect: '/media' },
   { path: '/photos', redirect: '/media/photos' }
