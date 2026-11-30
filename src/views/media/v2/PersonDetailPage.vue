@@ -2,7 +2,7 @@
   PersonDetailPage.vue —— 媒体库 v2 · 人物详情（原型）
   骨架与视频详情/图片查看一致：顶部 MediaShell + 面包屑/标题 + 左内容（视频/相册 tabs）+ 右 348px 信息面板。
   数据：GET /api/media/person/{id}、GET /api/media/person/{id}/videos|albums?page=&size=。
-  本版只读：视频点进 /v2/videos/:id，相册点进 /v2/photos/:id；编辑/合并/换头像仍在旧站。
+  本版只读浏览 + 头像编辑（换头像 / 恢复自动）；合并、改名、改备注仍在旧站。
 -->
 <template>
   <div class="media-scope person-detail">
@@ -23,9 +23,10 @@
 
     <template v-else-if="person">
       <header class="pd-head section-card">
-        <span class="pd-avatar">
+        <span class="pd-avatar" :class="{ 'is-editable': canWrite }" title="更换头像" @click="openAvatar">
           <img v-if="avatarSrc" :src="avatarSrc" :alt="person.name" />
           <span v-else class="pd-initial" :style="{ background: toneOf(person.name) }">{{ initialOf(person.name) }}</span>
+          <span v-if="canWrite" class="pd-avatar-edit">换</span>
         </span>
         <div class="pd-head-main">
           <h1 class="pd-title">{{ person.name }}</h1>
@@ -141,6 +142,16 @@
           <div class="panel-card">
             <div class="panel-head"><span>操作</span></div>
             <div class="side-actions">
+              <button v-if="canWrite" class="act-btn act-btn--wide" type="button" @click="openAvatar">换头像</button>
+              <button
+                v-if="canWrite"
+                class="act-btn act-btn--wide"
+                type="button"
+                :disabled="!person.avatarKind"
+                @click="clearAvatar"
+              >
+                恢复自动头像
+              </button>
               <a class="act-btn act-btn--wide" :href="oldHref" target="_blank" rel="noopener">在旧版打开</a>
               <button class="act-btn act-btn--wide" type="button" @click="copyLink">复制链接</button>
             </div>
@@ -148,14 +159,28 @@
         </aside>
       </div>
     </template>
+
+    <PersonAvatarDialog
+      :open="avatarOpen"
+      :person="{ id: PERSON_ID, name: person ? person.name : '' }"
+      :current="avatarCurrent"
+      :busy="avatarBusy"
+      @close="avatarOpen = false"
+      @save="saveAvatar"
+      @clear="clearAvatar"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import VideoCard from '../video/VideoCard.vue'
+import PersonAvatarDialog from '../PersonAvatarDialog.vue'
+import { clearPersonAvatar, setPersonAvatar } from '../video/personApi'
 import {
+  getEditPolicy,
   getIndex,
   getPerson,
   listPersonAlbums,
@@ -190,6 +215,59 @@ const albumErr = ref('')
 const coverBroken = reactive(new Set())
 
 const oldHref = computed(() => '/media/person/' + encodeURIComponent(PERSON_ID.value))
+
+// 头像编辑：复用旧站的 PersonAvatarDialog，写接口与人物墙一致
+const canWrite = ref(false)
+const avatarOpen = ref(false)
+const avatarBusy = ref(false)
+const avatarCurrent = computed(() => ({
+  kind: (person.value && person.value.avatarKind) || '',
+  ref: (person.value && person.value.avatarRef) || ''
+}))
+
+function openAvatar() {
+  if (!canWrite.value) return
+  avatarOpen.value = true
+}
+function errOf(e) {
+  return (e && (e.message || e.statusText)) || '网络异常'
+}
+async function saveAvatar(payload) {
+  if (avatarBusy.value) return
+  avatarBusy.value = true
+  try {
+    const res = await setPersonAvatar(PERSON_ID.value, payload && payload.kind, payload && payload.ref)
+    if (res && res.id) person.value = res
+    avatarOpen.value = false
+    ElMessage.success('头像已更新')
+  } catch (e) {
+    ElMessage.error('头像保存失败：' + errOf(e))
+  } finally {
+    avatarBusy.value = false
+  }
+}
+async function clearAvatar() {
+  if (avatarBusy.value) return
+  avatarBusy.value = true
+  try {
+    const res = await clearPersonAvatar(PERSON_ID.value)
+    if (res && res.id) person.value = res
+    avatarOpen.value = false
+    ElMessage.success('已恢复自动头像')
+  } catch (e) {
+    ElMessage.error('恢复失败：' + errOf(e))
+  } finally {
+    avatarBusy.value = false
+  }
+}
+async function loadPolicy() {
+  try {
+    const p = await getEditPolicy({ silent: true })
+    canWrite.value = !!(p && p.canWrite)
+  } catch (e) {
+    canWrite.value = false
+  }
+}
 
 // 人物视频接口只返回文件字段，人物/工作室/标签从索引补齐（索引未覆盖的条目退回本人物）
 const videoMeta = ref(new Map())
@@ -323,6 +401,7 @@ async function copyLink() {
 
 watch(PERSON_ID, async (id) => {
   if (!id) return
+  avatarOpen.value = false
   videos.value = []
   albums.value = []
   videoPage.value = 0
@@ -337,7 +416,7 @@ watch(tab, (v) => {
 })
 
 onMounted(async () => {
-  await Promise.all([loadPerson(), loadIndexMeta()])
+  await Promise.all([loadPerson(), loadIndexMeta(), loadPolicy()])
   await loadVideos(true)
 })
 </script>
@@ -423,6 +502,29 @@ onMounted(async () => {
   overflow: hidden;
   background: var(--bg-3);
   border: 1px solid var(--line);
+  position: relative;
+}
+.pd-avatar.is-editable {
+  cursor: pointer;
+}
+.pd-avatar.is-editable:hover {
+  border-color: var(--accent);
+}
+.pd-avatar-edit {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: rgba(10, 12, 16, 0.72);
+  color: #fff;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
 }
 .pd-avatar img {
   width: 100%;
