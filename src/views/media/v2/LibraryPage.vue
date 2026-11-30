@@ -176,9 +176,10 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { ArrowRight, Close, Grid, List, Operation, Search } from '@element-plus/icons-vue'
 import VideoCard from '@/views/media/video/VideoCard.vue'
-import { getIndex, videoThumbUrl } from '@/composables/useMediaApi'
+import { addFav, delFav, getIndex, getUser, videoThumbUrl } from '@/composables/useMediaApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -208,6 +209,16 @@ async function load() {
       if (r && r.value) labels[r.value] = r.label || r.value
     }
     ratingLabels.value = labels
+    // 收藏：设备态/账号态的 favorites（读失败不影响列表）
+    try {
+      const user = await getUser({ silent: true })
+      favs.clear()
+      for (const f of (user && user.favorites) || []) {
+        if (f && f.kind === 'video' && f.id) favs.add(String(f.id))
+      }
+    } catch (e) {
+      // 收藏是增强项
+    }
   } catch (e) {
     loadError.value = (e && (e.message || e.statusText)) || '网络异常'
   } finally {
@@ -478,10 +489,25 @@ const gridStyle = computed(() => ({ '--cmin': ['170px', '200px', '236px', '280px
 
 /* ------------------------------------------------------------ 卡片工具 */
 const favs = reactive(new Set())
-function toggleFav(video) {
+const favBusy = reactive(new Set())
+async function toggleFav(video) {
   if (!video) return
-  if (favs.has(video.id)) favs.delete(video.id)
-  else favs.add(video.id)
+  const id = String(video.id)
+  if (favBusy.has(id)) return
+  const had = favs.has(id)
+  if (had) favs.delete(id)
+  else favs.add(id)
+  favBusy.add(id)
+  try {
+    if (had) await delFav({ kind: 'video', id })
+    else await addFav({ kind: 'video', id })
+  } catch (e) {
+    if (had) favs.add(id)
+    else favs.delete(id)
+    ElMessage.error('收藏失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    favBusy.delete(id)
+  }
 }
 
 function thumbUrl(v) {

@@ -49,6 +49,7 @@
               <div class="player-frame" :style="frameStyle">
                 <Player
                   v-if="source"
+                  ref="playerRef"
                   :source="source"
                   :features="features"
                   :cover="coverUrl"
@@ -58,7 +59,13 @@
             </div>
 
             <div class="action-bar">
-              <button class="act-btn" :class="{ 'is-on': fav }" type="button" @click="fav = !fav">
+              <button
+                class="act-btn"
+                :class="{ 'is-on': fav }"
+                type="button"
+                :disabled="favBusy"
+                @click="toggleFav"
+              >
                 {{ fav ? '★ 已收藏' : '☆ 收藏' }}
               </button>
               <button class="act-btn" type="button" disabled title="原型下一版接入播放列表">＋ 加入播放列表</button>
@@ -143,13 +150,27 @@
 
                 <section class="panel-sec">
                   <h4>备注</h4>
-                  <p class="muted">还没有备注。</p>
+                  <p v-if="synopsis" class="synopsis">{{ synopsis }}</p>
+                  <p v-else class="muted">还没有备注。</p>
                 </section>
               </template>
 
               <!-- 标记 -->
               <template v-else-if="tab === 'markers'">
-                <div class="empty-panel">
+                <div v-if="markers.length" class="marker-list">
+                  <button
+                    v-for="m in markers"
+                    :key="m.id || m.pos"
+                    class="marker-row"
+                    type="button"
+                    :title="'跳转到 ' + markerTime(m.pos)"
+                    @click="seekTo(m.pos)"
+                  >
+                    <span class="marker-pos">{{ markerTime(m.pos) }}</span>
+                    <span class="marker-label">{{ m.label || '未命名标记' }}</span>
+                  </button>
+                </div>
+                <div v-else class="empty-panel">
                   <p class="empty-title">还没有标记</p>
                   <p class="empty-sub">在播放器里定位到某一刻后添加（下一版接入）。</p>
                 </div>
@@ -203,7 +224,16 @@ import { mediaPlugins } from '@/views/media/video/playerBridgePlugins'
 import { frameStepPlugin } from '@/components/player/plugins/frameStep'
 import { subtitleStylePlugin } from '@/components/player/plugins/subtitleStyle'
 import { gainPlugin } from '@/components/player/plugins/gain'
-import { getIndex, useMediaApi } from '@/composables/useMediaApi'
+import {
+  addFav,
+  delFav,
+  getIndex,
+  getVideo,
+  getVideoMeta,
+  getVideoSynopsis,
+  getUser,
+  useMediaApi
+} from '@/composables/useMediaApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -216,29 +246,100 @@ const ratingLabels = ref({})
 const sideOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 1100)
 const tab = ref('detail')
 const fav = ref(false)
+const favBusy = ref(false)
 const rating = ref(0)
+const metaTags = ref([])
+const markers = ref([])
+const synopsis = ref('')
+const playerRef = ref(null)
 
 const TABS = computed(() => [
   { key: 'detail', label: '详情' },
-  { key: 'markers', label: '标记' },
+  { key: 'markers', label: '标记', count: markers.value.length || null },
   { key: 'file', label: '文件' },
   { key: 'history', label: '历史' }
 ])
 
+async function loadMeta() {
+  const v = video.value
+  if (!v) return
+  const id = String(v.id)
+  const [userRes, metaRes, synRes] = await Promise.allSettled([
+    getUser({ silent: true }),
+    getVideoMeta(id, { silent: true }),
+    getVideoSynopsis(id, { silent: true })
+  ])
+  if (userRes.status === 'fulfilled') {
+    const favs = (userRes.value && userRes.value.favorites) || []
+    fav.value = favs.some((f) => f && f.kind === 'video' && String(f.id) === id)
+  }
+  if (metaRes.status === 'fulfilled') {
+    const m = metaRes.value || {}
+    rating.value = Number(m.rating) || 0
+    metaTags.value = (m.tags || []).map((t) => (t && t.name) || '').filter(Boolean)
+    markers.value = Array.isArray(m.markers) ? m.markers : []
+  }
+  if (synRes.status === 'fulfilled') {
+    const s = synRes.value || {}
+    synopsis.value = String(s.synopsis || '').trim()
+  }
+}
+
 async function load() {
   loading.value = true
+  fav.value = false
+  rating.value = 0
+  metaTags.value = []
+  markers.value = []
+  synopsis.value = ''
   try {
     const data = await getIndex({ silent: false })
     const labels = {}
     for (const r of (data && data.ratings) || []) if (r && r.value) labels[r.value] = r.label || r.value
     ratingLabels.value = labels
-    const list = (data && data.videos) || []
-    video.value = list.find((v) => String(v.id) === videoId.value) || null
+    // 先直接取单条：索引只含可见分级的作品，直链的未列出视频也能打开
+    try {
+      video.value = await getVideo(videoId.value, { silent: true })
+    } catch (e) {
+      const list = (data && data.videos) || []
+      video.value = list.find((v) => String(v.id) === videoId.value) || null
+    }
   } catch (e) {
     video.value = null
   } finally {
     loading.value = false
   }
+  await loadMeta()
+}
+
+async function toggleFav() {
+  const v = video.value
+  if (!v || favBusy.value) return
+  const id = String(v.id)
+  const next = !fav.value
+  fav.value = next
+  favBusy.value = true
+  try {
+    if (next) await addFav({ kind: 'video', id })
+    else await delFav({ kind: 'video', id })
+  } catch (e) {
+    fav.value = !next
+    ElMessage.error('收藏失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    favBusy.value = false
+  }
+}
+
+function markerTime(pos) {
+  const s = Math.max(0, Math.round(Number(pos) || 0))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return m + ':' + String(r).padStart(2, '0')
+}
+
+function seekTo(pos) {
+  const p = playerRef.value && playerRef.value.player
+  if (p && typeof p.seek === 'function') p.seek(Number(pos) || 0)
 }
 
 onMounted(load)
@@ -303,6 +404,7 @@ const studioList = computed(() => {
   return (v.studios || []).map((s) => (s && s.name) || s).filter(Boolean)
 })
 const tagList = computed(() => {
+  if (metaTags.value.length) return metaTags.value
   const v = video.value
   if (!v) return []
   return (v.tags || []).map((t) => (Array.isArray(t) ? t[1] : t)).filter(Boolean)
@@ -598,6 +700,26 @@ async function copyLink() {
 .p-chip.is-link:hover { border-color: var(--accent); color: var(--accent); }
 .p-role { font-style: normal; font-size: 10.5px; color: var(--fg-dim); }
 .muted { margin: 0; font-size: 12px; color: var(--fg-dim); }
+.synopsis { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--fg); white-space: pre-wrap; }
+
+.marker-list { display: flex; flex-direction: column; gap: 4px; }
+.marker-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.marker-row:hover { border-color: var(--line-2); background: var(--bg-2); }
+.marker-pos { font-size: 11.5px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.marker-label { font-size: 12.5px; color: var(--fg); }
 
 .stars { display: flex; align-items: center; gap: 3px; }
 .star { font-size: 17px; color: var(--line-2); line-height: 1; }
