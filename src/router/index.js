@@ -210,6 +210,18 @@ const routes = [
         name: 'V2Photo',
         component: () => import('../views/media/v2/PhotoDetailPage.vue'),
         meta: { title: '图片' }
+      },
+      {
+        path: 'persons',
+        name: 'V2Persons',
+        component: () => import('../views/media/v2/PersonsPage.vue'),
+        meta: { title: '媒体库 · 人物' }
+      },
+      {
+        path: 'persons/:id',
+        name: 'V2Person',
+        component: () => import('../views/media/v2/PersonDetailPage.vue'),
+        meta: { title: '人物详情' }
       }
     ]
   },

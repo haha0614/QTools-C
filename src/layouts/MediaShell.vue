@@ -76,11 +76,11 @@ const { isDark, toggleTheme } = useTheme()
 const NAV = [
   { to: '/v2', label: '视频库', icon: VideoPlay },
   { to: '/v2/photos', label: '图片站', icon: Picture },
-  { to: '/media/persons', label: '人物', icon: User }
+  { to: '/v2/persons', label: '人物', icon: User }
 ]
 
 function isActive(item) {
-  // 「视频库」只覆盖 /v2 与 /v2/videos/*，否则 /v2/photos 也会被算成视频库
+  // 「视频库」只覆盖 /v2 与 /v2/videos/*，否则 /v2/photos、/v2/persons 也会被算成视频库
   if (item.to === '/v2') return route.path === '/v2' || route.path.startsWith('/v2/videos/')
   return route.path === item.to || route.path.startsWith(item.to + '/')
 }
