@@ -36,7 +36,7 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 
 守卫与标题：`router.beforeEach` 在首次导航时用 `useAppAuth()` 单例调一次 `fetchMe()` 恢复登录态（无 token 访问 `requiresAuth` 页 → `/login?redirect=<fullPath>`）；`router.afterEach` 用 `meta.title` 设置浏览器标题，缺省回退 `APP_INFO.name`。
 
-> 媒体库布局原型：`/v2`（视频库）与 `/v2/videos/:id`（视频详情）是「视觉沿用现站 + 布局学 Stash」的对照页，用独立的顶部导航外壳（`layouts/MediaShell.vue`），不影响 `/media`。规范见 [`doc/媒体库v2布局规范.md`](doc/媒体库v2布局规范.md)。
+> 媒体库布局原型：`/v2` 是「视觉沿用现站 + 布局学 Stash」的对照站，用独立的顶部导航外壳（`layouts/MediaShell.vue`），不影响 `/media`。已覆盖视频库、视频详情、图片站/相册/图片查看、人物列表/详情；任务总览与实现说明见 [`doc/媒体库v2-总览与实现.md`](doc/媒体库v2-总览与实现.md)，像素级规范见 [`doc/媒体库v2布局规范.md`](doc/媒体库v2布局规范.md)。
 
 未开放能力统一置灰并标注「未开放」，点击不发请求：邮箱/手机号登录、邮箱/手机号注册与验证码、绑定邮箱/手机号。
 

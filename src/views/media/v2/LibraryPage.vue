@@ -58,6 +58,16 @@
             </button>
           </label>
 
+          <SavedFiltersMenu
+            :items="savedItems"
+            :loading="savedLoading"
+            :error="savedErr"
+            :suggest-name="suggestSavedName"
+            @apply="applySavedFilter"
+            @save="saveCurrentFilter"
+            @remove="removeSavedFilter"
+          />
+
           <span class="tb-spacer" />
 
           <select v-model="sort" class="tb-select" aria-label="排序">
@@ -179,7 +189,17 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, Close, Grid, List, Operation, Search } from '@element-plus/icons-vue'
 import VideoCard from '@/views/media/video/VideoCard.vue'
-import { addFav, delFav, getIndex, getUser, videoThumbUrl } from '@/composables/useMediaApi'
+import SavedFiltersMenu from './SavedFiltersMenu.vue'
+import {
+  addFav,
+  delFav,
+  deleteFilter,
+  getIndex,
+  getUser,
+  listFilters,
+  saveFilter,
+  videoThumbUrl
+} from '@/composables/useMediaApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -244,6 +264,7 @@ function applyRouteFilters() {
 onMounted(() => {
   applyRouteFilters()
   load()
+  loadSavedFilters()
 })
 
 watch(
@@ -270,8 +291,8 @@ const filters = reactive({
 const DUR_ITEMS = [
   { value: 'lt1', label: '1 分钟以内' },
   { value: '1-5', label: '1–5 分钟' },
-  { value: '5-20', label: '5–20 分钟' },
-  { value: '20-60', label: '20–60 分钟' },
+  { value: '5-15', label: '5–15 分钟' },
+  { value: '15-60', label: '15–60 分钟' },
   { value: 'gt60', label: '60 分钟以上' }
 ]
 const RES_ITEMS = [
@@ -279,24 +300,24 @@ const RES_ITEMS = [
   { value: '2k', label: '2K（≥2560）' },
   { value: '1080', label: '1080p' },
   { value: '720', label: '720p' },
-  { value: 'sd', label: '低于 720p / 未知' }
+  { value: 'low', label: '低于 720p / 未知' }
 ]
 
 function durBucket(dur) {
   if (dur == null || !isFinite(dur) || dur <= 0) return ''
   if (dur < 60) return 'lt1'
   if (dur < 300) return '1-5'
-  if (dur < 1200) return '5-20'
-  if (dur < 3600) return '20-60'
+  if (dur < 900) return '5-15'
+  if (dur < 3600) return '15-60'
   return 'gt60'
 }
 function resBucket(w) {
-  if (!w) return 'sd'
+  if (!w) return 'low'
   if (w >= 3840) return '4k'
   if (w >= 2560) return '2k'
   if (w >= 1920) return '1080'
   if (w >= 1280) return '720'
-  return 'sd'
+  return 'low'
 }
 
 /** 统计某字段取值出现次数，输出 [{value,label,count}]（count 降序） */
@@ -352,6 +373,94 @@ const activeCount = computed(() => Object.keys(filters).reduce((n, k) => n + fil
 function clearAll() {
   for (const k of Object.keys(filters)) filters[k].splice(0)
   query.value = ''
+}
+
+/* ------------------------------------------------- 保存的筛选（v2） */
+const savedItems = ref([])
+const savedLoading = ref(false)
+const savedErr = ref('')
+
+/** 当前筛选 → 可存储的 params（键名与旧站一致：q/studios/ratings/durs/ress/sort） */
+function currentParams() {
+  const out = {}
+  if (query.value.trim()) out.q = query.value.trim()
+  for (const k of ['dirs', 'persons', 'studios', 'ratings', 'durs', 'ress', 'tags']) {
+    if (filters[k].length) out[k] = filters[k].slice()
+  }
+  if (sort.value && sort.value !== 'added') out.sort = sort.value
+  return out
+}
+
+/** 默认名：搜索词 + 每组第一个条件，最多 3 段 */
+const suggestSavedName = computed(() => {
+  const parts = []
+  if (query.value.trim()) parts.push(query.value.trim())
+  for (const k of ['dirs', 'persons', 'studios', 'ratings', 'durs', 'ress', 'tags']) {
+    if (!filters[k].length) continue
+    const v = filters[k][0]
+    if (k === 'durs') parts.push((DUR_ITEMS.find((d) => d.value === v) || {}).label || v)
+    else if (k === 'ress') parts.push((RES_ITEMS.find((d) => d.value === v) || {}).label || v)
+    else if (k === 'ratings') parts.push(ratingLabels.value[v] || v)
+    else parts.push(v)
+    if (parts.length >= 3) break
+  }
+  return parts.length ? parts.join(' · ') : '全部作品'
+})
+
+function loadSavedFilters() {
+  savedLoading.value = true
+  return listFilters({ silent: true })
+    .then((res) => {
+      savedItems.value = Array.isArray(res) ? res : []
+      savedErr.value = ''
+    })
+    .catch(() => {
+      savedItems.value = []
+      savedErr.value = '保存筛选暂不可用'
+    })
+    .finally(() => {
+      savedLoading.value = false
+    })
+}
+
+function applySavedFilter(item) {
+  const p = (item && item.params) || {}
+  clearAll()
+  const known = { dirs: true, persons: true, studios: true, ratings: true, durs: true, ress: true, tags: true }
+  for (const k of Object.keys(known)) {
+    const arr = Array.isArray(p[k]) ? p[k].map(String) : []
+    if (!arr.length) continue
+    if (k === 'durs') filters[k].push(...arr.filter((v) => DUR_ITEMS.some((d) => d.value === v)))
+    else if (k === 'ress') filters[k].push(...arr.filter((v) => RES_ITEMS.some((d) => d.value === v)))
+    else if (k === 'ratings') filters[k].push(...arr.filter((v) => !ratingLabels.value || ratingLabels.value[v]))
+    else filters[k].push(...arr)
+  }
+  query.value = String(p.q || '')
+  if (p.sort && SORTS.some((x) => x.value === p.sort)) sort.value = p.sort
+  page.value = 1
+  const legacy = ['cats', 'sizes', 'unsafe', 'facets'].some((k) => p[k] != null && (Array.isArray(p[k]) ? p[k].length : true))
+  ElMessage.success(legacy ? '已应用（旧版的部分条件 v2 暂不支持）' : '已应用筛选「' + (item.name || '') + '」')
+}
+
+async function saveCurrentFilter(name) {
+  const params = currentParams()
+  try {
+    await saveFilter({ name, params }, { silent: true })
+    ElMessage.success('已保存筛选「' + name + '」')
+    await loadSavedFilters()
+  } catch (e) {
+    ElMessage.error('保存失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  }
+}
+
+async function removeSavedFilter(item) {
+  try {
+    await deleteFilter(item.id, { silent: true })
+    ElMessage.success('已删除「' + (item.name || '') + '」')
+    await loadSavedFilters()
+  } catch (e) {
+    ElMessage.error('删除失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  }
 }
 
 const SECTION_TITLES = { dirs: '目录', persons: '人物', studios: '工作室', ratings: '分级', durs: '时长', ress: '分辨率', tags: '标签' }
