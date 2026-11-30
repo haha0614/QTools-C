@@ -1,0 +1,737 @@
+<!--
+  PhotosPage.vue —— 媒体库 v2 · 图片站列表（原型）
+  布局与视频库一致：顶部 MediaShell + 左侧筛选栏（人物 / 目录 / 分级）+ 统一工具栏 + 相册网格 + 分页。
+  视觉沿用本站：mediaTheme 变量、圆角与配色、封面色调；数据仍走 GET /api/media/index（albums/people）。
+  本版只读：不接灯箱、批量、编辑；点相册进 /v2/photos/:id 的只读相册页。
+-->
+<template>
+  <div class="media-scope photos-page">
+    <div class="ph-body">
+      <!-- ================= 左侧筛选栏 ================= -->
+      <aside class="ph-side" :class="{ 'is-closed': !sideOpen }" aria-label="筛选">
+        <div class="side-head">
+          <span class="side-title">筛选</span>
+          <button class="side-clear" type="button" :disabled="!activeCount" @click="clearAll">清除全部</button>
+        </div>
+
+        <div v-for="sec in sections" :key="sec.key" class="side-sec">
+          <button class="side-sec-head" type="button" @click="toggleSection(sec.key)">
+            <span class="side-sec-name">{{ sec.title }}</span>
+            <span v-if="filters[sec.key].length" class="side-badge">{{ filters[sec.key].length }}</span>
+            <el-icon class="side-arrow" :class="{ 'is-open': openMap[sec.key] }" :size="12"><ArrowRight /></el-icon>
+          </button>
+          <div v-show="openMap[sec.key]" class="side-sec-body">
+            <label v-for="it in sec.items" :key="it.value" class="side-item">
+              <input
+                type="checkbox"
+                :checked="filters[sec.key].indexOf(it.value) >= 0"
+                @change="toggleFilter(sec.key, it.value)"
+              />
+              <span class="side-item-label" :title="it.label">{{ it.label }}</span>
+              <span class="side-item-count">{{ it.count }}</span>
+            </label>
+            <p v-if="!sec.items.length" class="side-empty">暂无</p>
+          </div>
+        </div>
+
+        <p class="side-hint">同组内多选＝任一匹配，跨组＝同时满足。</p>
+      </aside>
+
+      <!-- ================= 右侧内容 ================= -->
+      <section ref="contentEl" class="ph-main">
+        <div class="ph-toolbar">
+          <button
+            class="tb-icon"
+            type="button"
+            :title="sideOpen ? '收起筛选' : '展开筛选'"
+            :aria-pressed="sideOpen"
+            @click="sideOpen = !sideOpen"
+          >
+            <el-icon :size="16"><Operation /></el-icon>
+          </button>
+
+          <label class="tb-search">
+            <el-icon :size="15"><Search /></el-icon>
+            <input v-model="query" type="text" placeholder="搜索相册、人物、目录…" aria-label="搜索" />
+            <button v-if="query" class="tb-search-clear" type="button" aria-label="清空搜索" @click="query = ''">
+              <el-icon :size="12"><Close /></el-icon>
+            </button>
+          </label>
+
+          <span class="tb-count">共 {{ totalAlbums }} 套 · {{ totalPhotos }} 张</span>
+
+          <span class="tb-spacer" />
+
+          <label class="tb-select">
+            <span class="tb-label">排序</span>
+            <select v-model="sort">
+              <option v-for="o in SORT_OPTS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </label>
+
+          <label class="tb-select">
+            <select v-model.number="pageSize" aria-label="每页数量">
+              <option v-for="n in PAGE_SIZES" :key="n" :value="n">{{ n }} / 页</option>
+            </select>
+          </label>
+
+          <div class="tb-zoom" title="缩略图大小">
+            <el-icon :size="14"><Grid /></el-icon>
+            <input v-model.number="zoom" type="range" min="0" max="2" step="1" aria-label="缩略图大小" />
+          </div>
+        </div>
+
+        <div v-if="chips.length" class="ph-chips">
+          <button v-for="c in chips" :key="c.key + c.value" class="ph-chip" type="button" @click="removeFilter(c.key, c.value)">
+            {{ c.title }}：{{ c.label }}<span class="ph-chip-x">×</span>
+          </button>
+          <button class="ph-chip ph-chip--clear" type="button" @click="clearAll">清除全部</button>
+        </div>
+
+        <div v-if="loading" class="ph-state">正在读取图片索引…</div>
+        <div v-else-if="loadError" class="ph-state">
+          <p>索引加载失败：{{ loadError }}</p>
+          <button class="state-retry" type="button" @click="load">重试</button>
+        </div>
+        <div v-else-if="!filtered.length" class="ph-state">
+          <p>没有匹配的相册。</p>
+          <button v-if="activeCount || query" class="state-retry" type="button" @click="clearAll">清除筛选</button>
+        </div>
+
+        <template v-else>
+          <div class="ph-grid" :style="gridStyle">
+            <button
+              v-for="a in paged"
+              :key="a.id"
+              class="album-card"
+              type="button"
+              :title="a.title"
+              @click="openAlbum(a)"
+            >
+              <span class="ac-cover">
+                <img :src="coverUrl(a)" :alt="a.title" loading="lazy" />
+                <span class="ac-badge">{{ a.count }} 张</span>
+              </span>
+              <span class="ac-body">
+                <span class="ac-title">{{ a.title }}</span>
+                <span class="ac-meta">{{ a.person || '未归类' }} · {{ sizeText(a.bytes) }}</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="ph-pager">
+            <button class="pg-btn" type="button" :disabled="page === 1" title="第一页" @click="page = 1">«</button>
+            <button class="pg-btn" type="button" :disabled="page === 1" title="上一页" @click="page = Math.max(1, page - 1)">
+              ‹
+            </button>
+            <template v-for="(it, i) in pageItems" :key="i">
+              <span v-if="it === '…'" class="pg-gap">…</span>
+              <button v-else class="pg-btn" :class="{ 'is-active': it === page }" type="button" @click="page = it">
+                {{ it }}
+              </button>
+            </template>
+            <button
+              class="pg-btn"
+              type="button"
+              :disabled="page === pageCount"
+              title="下一页"
+              @click="page = Math.min(pageCount, page + 1)"
+            >
+              ›
+            </button>
+            <button class="pg-btn" type="button" :disabled="page === pageCount" title="最后一页" @click="page = pageCount">
+              »
+            </button>
+            <span class="pg-total">{{ page }} / {{ pageCount }} 页</span>
+          </div>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowRight, Close, Grid, Operation, Search } from '@element-plus/icons-vue'
+import { getIndex, thumbUrlFromRel } from '@/composables/useMediaApi'
+
+const route = useRoute()
+const router = useRouter()
+
+/* ------------------------------------------------------------ 常量 */
+const RATING_LABELS = { general: '大众级', guidance: '指导级', restricted: '限制级' }
+const SORT_OPTS = [
+  { value: 'photos-desc', label: '张数最多' },
+  { value: 'photos-asc', label: '张数最少' },
+  { value: 'bytes-desc', label: '体积最大' },
+  { value: 'title-asc', label: '标题' },
+  { value: 'random', label: '随机' }
+]
+const PAGE_SIZES = [18, 24, 36, 48]
+const PAGE_KEY = 'v2-photos-scroll'
+const STATE_KEY = 'v2-photos-state'
+
+/* ------------------------------------------------------------ 数据 */
+const loading = ref(true)
+const loadError = ref('')
+const albums = ref([])
+const stats = ref({})
+const contentEl = ref(null)
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const data = await getIndex({ silent: false })
+    albums.value = Array.isArray(data && data.albums) ? data.albums : []
+    stats.value = (data && data.stats) || {}
+  } catch (e) {
+    loadError.value = (e && (e.message || e.statusText)) || '网络异常'
+  } finally {
+    loading.value = false
+  }
+}
+
+/* ------------------------------------------------------------ 筛选 */
+const filters = reactive({ person: [], folder: [], rating: [] })
+const openMap = reactive({ person: true, folder: true, rating: true })
+const sideOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 900)
+const query = ref('')
+
+function toggleSection(key) {
+  openMap[key] = !openMap[key]
+}
+
+function toggleFilter(key, value) {
+  const arr = filters[key]
+  const i = arr.indexOf(value)
+  if (i >= 0) arr.splice(i, 1)
+  else arr.push(value)
+}
+
+function removeFilter(key, value) {
+  const arr = filters[key]
+  const i = arr.indexOf(value)
+  if (i >= 0) arr.splice(i, 1)
+}
+
+const activeCount = computed(() => filters.person.length + filters.folder.length + filters.rating.length)
+
+function clearAll() {
+  filters.person = []
+  filters.folder = []
+  filters.rating = []
+  query.value = ''
+}
+
+function matchFilters(a, ignore) {
+  if (ignore !== 'person' && filters.person.length) {
+    if (filters.person.indexOf(a.person || '未归类') < 0) return false
+  }
+  if (ignore !== 'folder' && filters.folder.length) {
+    if (filters.folder.indexOf(a.folder || '未归类') < 0) return false
+  }
+  if (ignore !== 'rating' && filters.rating.length) {
+    if (filters.rating.indexOf(a.contentRating || 'general') < 0) return false
+  }
+  const q = query.value.trim().toLowerCase()
+  if (q) {
+    const hay = [a.title, a.person, a.dir, ...(a.persons || [])].filter(Boolean).join(' ').toLowerCase()
+    if (hay.indexOf(q) < 0) return false
+  }
+  return true
+}
+
+const filtered = computed(() => albums.value.filter((a) => matchFilters(a)))
+
+function facetValues(pick, labelOf) {
+  const map = new Map()
+  let total = 0
+  for (const a of albums.value) {
+    if (!matchFilters(a, pick.key)) continue
+    const v = pick.get(a)
+    map.set(v, (map.get(v) || 0) + 1)
+    total += 1
+  }
+  return [...map.entries()]
+    .map(([value, count]) => ({ value, label: labelOf(value), count }))
+    .sort((x, y) => y.count - x.count || String(x.label).localeCompare(String(y.label), 'zh'))
+}
+
+const sections = computed(() => [
+  {
+    key: 'person',
+    title: '人物',
+    items: facetValues({ key: 'person', get: (a) => a.person || '未归类' }, (v) => v)
+  },
+  {
+    key: 'folder',
+    title: '目录',
+    items: facetValues({ key: 'folder', get: (a) => a.folder || '未归类' }, (v) => v)
+  },
+  {
+    key: 'rating',
+    title: '分级',
+    items: facetValues({ key: 'rating', get: (a) => a.contentRating || 'general' }, (v) => RATING_LABELS[v] || v)
+  }
+])
+
+const chips = computed(() => {
+  const out = []
+  const push = (key, value, title, label) => out.push({ key, value, title, label })
+  filters.person.forEach((v) => push('person', v, '人物', v))
+  filters.folder.forEach((v) => push('folder', v, '目录', v))
+  filters.rating.forEach((v) => push('rating', v, '分级', RATING_LABELS[v] || v))
+  return out
+})
+
+const totalAlbums = computed(() => filtered.value.length)
+const totalPhotos = computed(() => filtered.value.reduce((n, a) => n + (Number(a.count) || 0), 0))
+
+/* ------------------------------------------------------------ 排序 / 分页 */
+const sort = ref('photos-desc')
+const pageSize = ref(24)
+const page = ref(1)
+const zoom = ref(1)
+const ZOOM_CMIN = ['186px', '224px', '272px']
+const gridStyle = computed(() => ({ '--cmin': ZOOM_CMIN[zoom.value] }))
+
+const rankMap = new Map()
+function randRank(id) {
+  if (!rankMap.has(id)) rankMap.set(id, Math.random())
+  return rankMap.get(id)
+}
+
+const sorted = computed(() => {
+  const list = filtered.value.slice()
+  switch (sort.value) {
+    case 'photos-asc':
+      return list.sort((a, b) => (Number(a.count) || 0) - (Number(b.count) || 0))
+    case 'bytes-desc':
+      return list.sort((a, b) => (Number(b.bytes) || 0) - (Number(a.bytes) || 0))
+    case 'title-asc':
+      return list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh'))
+    case 'random':
+      return list.sort((a, b) => randRank(a.id) - randRank(b.id))
+    default:
+      return list.sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))
+  }
+})
+
+const pageCount = computed(() => Math.max(1, Math.ceil(sorted.value.length / pageSize.value)))
+const paged = computed(() => sorted.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
+
+const pageItems = computed(() => {
+  const n = pageCount.value
+  const p = page.value
+  if (n <= 7) return Array.from({ length: n }, (_, i) => i + 1)
+  const out = [1]
+  const start = Math.max(2, p - 1)
+  const end = Math.min(n - 1, p + 1)
+  if (start > 2) out.push('…')
+  for (let i = start; i <= end; i += 1) out.push(i)
+  if (end < n - 1) out.push('…')
+  out.push(n)
+  return out
+})
+
+watch([filters, query, sort, pageSize], () => {
+  page.value = 1
+}, { deep: true })
+
+watch(pageCount, (n) => {
+  if (page.value > n) page.value = n
+})
+
+/* ------------------------------------------------------------ 卡片 */
+function coverUrl(a) {
+  if (a.cover) return thumbUrlFromRel(a.cover)
+  const first = (a.photos || [])[0]
+  return first && first.hash ? thumbUrlFromRel('thumbs/p8/' + first.hash + '.jpg') : ''
+}
+
+function sizeText(bytes) {
+  const n = Number(bytes) || 0
+  if (!n) return '—'
+  if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB'
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB'
+  return Math.max(1, Math.round(n / 1024)) + ' KB'
+}
+
+/* ------------------------------------------------------------ 滚动恢复 */
+function saveScroll() {
+  try {
+    sessionStorage.setItem(PAGE_KEY, String(contentEl.value ? contentEl.value.scrollTop : 0))
+  } catch (e) {
+  }
+}
+
+function restoreScroll() {
+  if (route.query.restore !== '1') return
+  let top = 0
+  try {
+    top = Number(sessionStorage.getItem(PAGE_KEY)) || 0
+  } catch (e) {
+  }
+  if (!top) return
+  nextTick(() => {
+    if (contentEl.value) contentEl.value.scrollTop = top
+  })
+}
+
+function saveState() {
+  try {
+    sessionStorage.setItem(
+      STATE_KEY,
+      JSON.stringify({
+        filters: { person: filters.person, folder: filters.folder, rating: filters.rating },
+        query: query.value,
+        sort: sort.value,
+        page: page.value,
+        pageSize: pageSize.value,
+        zoom: zoom.value
+      })
+    )
+  } catch (e) {
+  }
+}
+
+function restoreState() {
+  let st = null
+  try {
+    st = JSON.parse(sessionStorage.getItem(STATE_KEY) || 'null')
+  } catch (e) {
+  }
+  if (!st) return
+  if (st.filters) {
+    filters.person = Array.isArray(st.filters.person) ? st.filters.person : []
+    filters.folder = Array.isArray(st.filters.folder) ? st.filters.folder : []
+    filters.rating = Array.isArray(st.filters.rating) ? st.filters.rating : []
+  }
+  if (typeof st.query === 'string') query.value = st.query
+  if (SORT_OPTS.some((o) => o.value === st.sort)) sort.value = st.sort
+  if (PAGE_SIZES.indexOf(Number(st.pageSize)) >= 0) pageSize.value = Number(st.pageSize)
+  if (Number(st.page) > 0) page.value = Number(st.page)
+  if (Number(st.zoom) >= 0 && Number(st.zoom) <= 2) zoom.value = Number(st.zoom)
+}
+
+function openAlbum(a) {
+  saveScroll()
+  saveState()
+  router.push('/v2/photos/' + a.id)
+}
+
+onMounted(async () => {
+  restoreState()
+  await load()
+  restoreScroll()
+})
+
+watch(
+  [filters, query, sort, page, pageSize, zoom],
+  () => saveState(),
+  { deep: true }
+)
+
+onBeforeUnmount(() => {
+  saveScroll()
+  saveState()
+})
+</script>
+
+<style scoped lang="scss">
+@use '@/views/media/mediaTheme.scss' with ($global: false);
+
+.photos-page {
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+.ph-body {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+/* ---------- 筛选栏 ---------- */
+.ph-side {
+  flex: 0 0 250px;
+  width: 250px;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+  overflow-y: auto;
+  padding: 14px 14px 22px;
+  transition: margin-left 0.18s ease;
+}
+.ph-side.is-closed { margin-left: -250px; }
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.side-title { font-size: 13px; font-weight: 600; }
+.side-clear {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.side-clear:disabled { color: var(--fg-dim); opacity: 0.5; cursor: default; }
+.side-sec { border-top: 1px solid var(--line); }
+.side-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.side-sec-name { flex: 1; text-align: left; }
+.side-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.side-arrow { color: var(--fg-dim); transition: transform 0.15s ease; }
+.side-arrow.is-open { transform: rotate(90deg); }
+.side-sec-body { padding: 2px 0 8px; }
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.side-item input { accent-color: var(--accent); width: 13px; height: 13px; margin: 0; }
+.side-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fg);
+}
+.side-item-count { font-size: 11px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.side-empty { margin: 4px 2px; font-size: 12px; color: var(--fg-dim); }
+.side-hint { margin: 14px 2px 0; font-size: 11px; line-height: 1.6; color: var(--fg-dim); }
+
+/* ---------- 主区 ---------- */
+.ph-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 18px 26px;
+}
+.ph-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.tb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.tb-icon:hover { border-color: var(--line-2); color: var(--fg); }
+.tb-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 240px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: var(--bg-2);
+  color: var(--fg-dim);
+}
+.tb-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+}
+.tb-search-clear {
+  display: inline-flex;
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.tb-count { font-size: 12px; color: var(--fg-dim); white-space: nowrap; }
+.tb-spacer { flex: 1; }
+.tb-select { display: inline-flex; align-items: center; gap: 6px; }
+.tb-label { font-size: 12px; color: var(--fg-dim); }
+.tb-select select {
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+}
+.tb-zoom { display: inline-flex; align-items: center; gap: 7px; color: var(--fg-dim); }
+.tb-zoom input { width: 74px; accent-color: var(--accent); }
+
+.ph-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 2px; }
+.ph-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ph-chip:hover { border-color: var(--accent); }
+.ph-chip-x { color: var(--fg-dim); }
+.ph-chip--clear { color: var(--fg-dim); }
+
+.ph-state {
+  margin: 48px auto;
+  max-width: 420px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--fg-dim);
+}
+.state-retry {
+  margin-top: 10px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--bg-2);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+/* ---------- 相册网格 ---------- */
+.ph-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--cmin, 224px), 1fr));
+  gap: 14px;
+  padding: 14px 0 6px;
+}
+.album-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--fg);
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+}
+.album-card:hover { outline: 1px solid var(--line-2); }
+.ac-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 5;
+  background: var(--bg-3);
+  overflow: hidden;
+}
+.ac-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ac-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(10, 12, 16, 0.72);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+}
+.ac-body { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px 11px; }
+.ac-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ac-meta { font-size: 11.5px; color: var(--fg-dim); }
+
+/* ---------- 分页 ---------- */
+.ph-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 18px 0 6px;
+}
+.pg-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pg-btn:disabled { opacity: 0.4; cursor: default; }
+.pg-btn.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.pg-gap { color: var(--fg-dim); font-size: 12px; }
+.pg-total { margin-left: 8px; font-size: 12px; color: var(--fg-dim); }
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 899px) {
+  .ph-side {
+    position: fixed;
+    left: 0;
+    top: 50px;
+    bottom: 0;
+    z-index: 20;
+    box-shadow: 12px 0 24px rgba(0, 0, 0, 0.35);
+  }
+  .ph-side.is-closed { margin-left: 0; transform: translateX(-100%); }
+  .tb-search { width: 180px; }
+  .tb-count { display: none; }
+}
+</style>

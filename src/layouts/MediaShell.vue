@@ -75,12 +75,13 @@ const { isDark, toggleTheme } = useTheme()
 // 与站内其它页面同一套图标语言；媒体库一级导航只放内容类型
 const NAV = [
   { to: '/v2', label: '视频库', icon: VideoPlay },
-  { to: '/media/photos', label: '图片站', icon: Picture },
+  { to: '/v2/photos', label: '图片站', icon: Picture },
   { to: '/media/persons', label: '人物', icon: User }
 ]
 
 function isActive(item) {
-  if (item.to === '/v2') return route.path === '/v2' || route.path.startsWith('/v2/')
+  // 「视频库」只覆盖 /v2 与 /v2/videos/*，否则 /v2/photos 也会被算成视频库
+  if (item.to === '/v2') return route.path === '/v2' || route.path.startsWith('/v2/videos/')
   return route.path === item.to || route.path.startsWith(item.to + '/')
 }
 

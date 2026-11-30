@@ -192,6 +192,18 @@ const routes = [
         name: 'V2Video',
         component: () => import('../views/media/v2/VideoDetailPage.vue'),
         meta: { title: '视频详情' }
+      },
+      {
+        path: 'photos',
+        name: 'V2Photos',
+        component: () => import('../views/media/v2/PhotosPage.vue'),
+        meta: { title: '媒体库 · 图片' }
+      },
+      {
+        path: 'photos/:id',
+        name: 'V2Album',
+        component: () => import('../views/media/v2/AlbumPage.vue'),
+        meta: { title: '相册' }
       }
     ]
   },
