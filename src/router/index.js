@@ -204,6 +204,12 @@ const routes = [
         name: 'V2Album',
         component: () => import('../views/media/v2/AlbumPage.vue'),
         meta: { title: '相册' }
+      },
+      {
+        path: 'photos/:id/:idx',
+        name: 'V2Photo',
+        component: () => import('../views/media/v2/PhotoDetailPage.vue'),
+        meta: { title: '图片' }
       }
     ]
   },

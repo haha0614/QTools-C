@@ -1,7 +1,7 @@
 <!--
   AlbumPage.vue —— 媒体库 v2 · 相册详情（只读原型）
   结构：返回图片站 + 相册头（人物 / 张数 / 体积 / 分级）+ 缩略图网格。
-  交互：点图在新标签打开 2000px 预览；本版不接灯箱、键盘翻页、批量、编辑。
+  交互：点图进入图片查看页（与视频详情同骨架，/v2/photos/:id/:idx）；本版不接灯箱、批量、编辑。
 -->
 <template>
   <div class="media-scope album-page">
@@ -52,7 +52,7 @@
             class="ap-cell"
             type="button"
             :title="p.rel || ''"
-            @click="openPhoto(p)"
+            @click="openPhoto(idx)"
           >
             <img :src="thumbOf(p, idx)" :alt="p.rel || album.title" loading="lazy" />
             <span v-if="idx === 0" class="ap-first">封面</span>
@@ -67,18 +67,17 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import {
   getAlbum,
-  mediaFileUrl,
-  photoPreviewUrlByHash,
   photoThumbUrl,
   photoThumbUrlByHash,
   thumbUrlFromRel
 } from '@/composables/useMediaApi'
 
 const route = useRoute()
+const router = useRouter()
 const albumId = computed(() => String((route.params && route.params.id) || ''))
 const album = ref(null)
 const loading = ref(true)
@@ -107,9 +106,8 @@ function thumbOf(p, idx) {
   return (p && p.hash && photoThumbUrlByHash(p.hash)) || photoThumbUrl(albumId.value, (p && p.i) || idx)
 }
 
-function openPhoto(p) {
-  const url = (p && p.hash && photoPreviewUrlByHash(p.hash)) || mediaFileUrl(p && p.rel)
-  if (url) window.open(url, '_blank', 'noopener')
+function openPhoto(idx) {
+  router.push('/v2/photos/' + albumId.value + '/' + (idx + 1))
 }
 
 function sizeText(bytes) {

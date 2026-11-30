@@ -45,34 +45,52 @@
         <!-- 主体：播放器 + 右侧信息面板 -->
         <div class="detail-main">
           <div class="player-col">
-            <div class="player-stage">
-              <div class="player-frame" :style="frameStyle">
-                <Player
-                  v-if="source"
-                  ref="playerRef"
-                  :source="source"
-                  :features="features"
-                  :cover="coverUrl"
-                  :nav="false"
-                />
+            <section class="section-card">
+              <header class="section-head">
+                <h3>播放</h3>
+                <span class="section-sub">{{ durText(video.dur) }} · {{ resText(video.w, video.h) }} · {{ video.vcodec || '—' }}</span>
+              </header>
+              <div class="player-stage">
+                <div class="player-frame" :style="frameStyle">
+                  <Player
+                    v-if="source"
+                    ref="playerRef"
+                    :source="source"
+                    :features="features"
+                    :cover="coverUrl"
+                    :nav="false"
+                  />
+                </div>
               </div>
-            </div>
+            </section>
 
-            <div class="action-bar">
-              <button
-                class="act-btn"
-                :class="{ 'is-on': fav }"
-                type="button"
-                :disabled="favBusy"
-                @click="toggleFav"
-              >
-                {{ fav ? '★ 已收藏' : '☆ 收藏' }}
-              </button>
-              <button class="act-btn" type="button" disabled title="原型下一版接入播放列表">＋ 加入播放列表</button>
-              <button class="act-btn" type="button" disabled title="原型下一版接入标签 / 评分编辑">编辑信息</button>
-              <span class="action-spacer" />
-              <span class="kbd-hint">空格 播放 · ←/→ 快退快进</span>
-            </div>
+            <section class="section-card action-card">
+              <div class="action-bar">
+                <button
+                  class="act-btn"
+                  :class="{ 'is-on': fav }"
+                  type="button"
+                  :disabled="favBusy"
+                  @click="toggleFav"
+                >
+                  {{ fav ? '★ 已收藏' : '☆ 收藏' }}
+                </button>
+                <button class="act-btn" type="button" @click="openPlaylistPicker">＋ 加入播放列表</button>
+                <button
+                  class="act-btn"
+                  :class="{ 'is-on': editing }"
+                  type="button"
+                  :disabled="!canWrite"
+                  :title="canWrite ? '编辑评分 / 标签 / 备注' : '当前站端为只读（edit-policy）'"
+                  @click="toggleEdit"
+                >
+                  {{ editing ? '结束编辑' : '编辑信息' }}
+                </button>
+                <span class="action-spacer" />
+                <span v-if="canWrite" class="kbd-hint">可直接点右栏星级评分，或进入编辑改标签 / 备注</span>
+                <span v-else class="kbd-hint">站端只读：评分 / 标签 / 备注不可改</span>
+              </div>
+            </section>
           </div>
 
           <!-- 右侧信息面板（1/3） -->
@@ -96,19 +114,28 @@
             <div class="side-body">
               <!-- 详情 -->
               <template v-if="tab === 'detail'">
-                <dl class="meta-grid">
-                  <div><dt>目录</dt><dd>{{ video.folder || '—' }}</dd></div>
-                  <div><dt>时长</dt><dd>{{ durText(video.dur) }}</dd></div>
-                  <div><dt>分辨率</dt><dd>{{ video.w && video.h ? video.w + '×' + video.h : '未知' }}</dd></div>
-                  <div><dt>编码</dt><dd>{{ video.vcodec || '未知' }}{{ video.fps ? ' · ' + video.fps + 'fps' : '' }}</dd></div>
-                  <div><dt>体积</dt><dd>{{ sizeText(video.size) }}</dd></div>
-                  <div><dt>分级</dt><dd>{{ ratingLabel }}</dd></div>
-                  <div><dt>字幕</dt><dd>{{ video.sub ? '有' : '无' }}</dd></div>
-                  <div><dt>收藏</dt><dd>{{ fav ? '已收藏' : '未收藏' }}</dd></div>
-                </dl>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>基础信息</h4>
+                    <span class="panel-sub">{{ ratingLabel }}</span>
+                  </header>
+                  <dl class="meta-grid">
+                    <div><dt>目录</dt><dd>{{ video.folder || '—' }}</dd></div>
+                    <div><dt>时长</dt><dd>{{ durText(video.dur) }}</dd></div>
+                    <div><dt>分辨率</dt><dd>{{ video.w && video.h ? video.w + '×' + video.h : '未知' }}</dd></div>
+                    <div><dt>编码</dt><dd>{{ video.vcodec || '未知' }}{{ video.fps ? ' · ' + video.fps + 'fps' : '' }}</dd></div>
+                    <div><dt>体积</dt><dd>{{ sizeText(video.size) }}</dd></div>
+                    <div><dt>分级</dt><dd>{{ ratingLabel }}</dd></div>
+                    <div><dt>字幕</dt><dd>{{ video.sub ? '有' : '无' }}</dd></div>
+                    <div><dt>收藏</dt><dd>{{ fav ? '已收藏' : '未收藏' }}</dd></div>
+                  </dl>
+                </section>
 
-                <section class="panel-sec">
-                  <h4>人物 <span class="sec-count">{{ personList.length }}</span></h4>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>人物 <span class="sec-count">{{ personList.length }}</span></h4>
+                    <span class="panel-sub">点名字进人物页</span>
+                  </header>
                   <div v-if="personList.length" class="chip-row">
                     <button
                       v-for="p in personList"
@@ -124,39 +151,143 @@
                   <p v-else class="muted">未收录人物。</p>
                 </section>
 
-                <section class="panel-sec">
-                  <h4>工作室 <span class="sec-count">{{ studioList.length }}</span></h4>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>工作室 <span class="sec-count">{{ studioList.length }}</span></h4>
+                    <span class="panel-sub">点名字筛视频库</span>
+                  </header>
                   <div v-if="studioList.length" class="chip-row">
-                    <span v-for="s in studioList" :key="s" class="p-chip">{{ s }}</span>
+                    <button
+                      v-for="s in studioList"
+                      :key="s"
+                      class="p-chip is-link"
+                      type="button"
+                      :title="'在视频库里筛工作室：' + s"
+                      @click="openStudio(s)"
+                    >
+                      {{ s }}
+                    </button>
                   </div>
                   <p v-else class="muted">未收录工作室。</p>
                 </section>
 
-                <section class="panel-sec">
-                  <h4>标签 <span class="sec-count">{{ tagList.length }}</span></h4>
-                  <div v-if="tagList.length" class="chip-row">
-                    <span v-for="t in tagList" :key="t" class="p-chip">{{ t }}</span>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>标签 <span class="sec-count">{{ tagList.length }}</span></h4>
+                    <span v-if="editing" class="panel-sub">编辑中</span>
+                    <span v-else class="panel-sub">点标签筛视频库</span>
+                  </header>
+
+                  <template v-if="!editing">
+                    <div v-if="tagList.length" class="chip-row">
+                      <button
+                        v-for="t in tagList"
+                        :key="t"
+                        class="p-chip is-link"
+                        type="button"
+                        :title="'在视频库里筛标签：' + t"
+                        @click="openTag(t)"
+                      >
+                        {{ t }}
+                      </button>
+                    </div>
+                    <p v-else class="muted">
+                      还没有标签。
+                      <button v-if="canWrite" class="link-btn" type="button" @click="startEdit">去添加</button>
+                    </p>
+                  </template>
+
+                  <div v-else class="tag-picker">
+                    <label
+                      v-for="t in allTags"
+                      :key="t.id"
+                      class="tag-opt"
+                      :class="{ 'is-on': editTagIds.includes(t.id) }"
+                    >
+                      <input
+                        type="checkbox"
+                        :checked="editTagIds.includes(t.id)"
+                        @change="toggleEditTag(t.id)"
+                      />
+                      {{ t.name }}
+                    </label>
+                    <p v-if="!allTags.length" class="muted">标签库还没加载出来。</p>
                   </div>
-                  <p v-else class="muted">还没有标签。</p>
                 </section>
 
-                <section class="panel-sec">
-                  <h4>评分</h4>
-                  <div class="stars" :title="'评分 ' + rating + '/100'">
-                    <span v-for="n in 5" :key="n" class="star" :class="{ 'is-on': n <= starCount }">★</span>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>评分</h4>
+                    <span class="panel-sub">{{ rating > 0 ? rating + ' / 100' : '未评分' }}</span>
+                  </header>
+                  <div class="stars" :class="{ 'is-readonly': !canWrite }">
+                    <button
+                      v-for="n in 5"
+                      :key="n"
+                      class="star"
+                      :class="{ 'is-on': n <= starCount }"
+                      type="button"
+                      :disabled="!canWrite || ratingSaving"
+                      :title="canWrite ? '设为 ' + n * 20 + ' 分' : '当前站端为只读'"
+                      @click="setRating(n)"
+                    >
+                      ★
+                    </button>
                     <span class="star-text">{{ rating > 0 ? rating + ' / 100' : '未评分' }}</span>
+                    <button
+                      v-if="canWrite && rating > 0"
+                      class="star-clear"
+                      type="button"
+                      :disabled="ratingSaving"
+                      @click="clearRating"
+                    >
+                      清除
+                    </button>
                   </div>
                 </section>
 
-                <section class="panel-sec">
-                  <h4>备注</h4>
-                  <p v-if="synopsis" class="synopsis">{{ synopsis }}</p>
-                  <p v-else class="muted">还没有备注。</p>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>备注</h4>
+                    <span class="panel-sub">{{ synopsis ? '已有' : '空' }}</span>
+                  </header>
+                  <p v-if="synopsis && !editing" class="synopsis">{{ synopsis }}</p>
+                  <p v-else-if="!editing" class="muted">
+                    还没有备注。
+                    <button v-if="canWrite" class="link-btn" type="button" @click="startEdit">写一条</button>
+                  </p>
+                  <textarea
+                    v-else
+                    v-model="editSynopsis"
+                    class="edit-textarea"
+                    rows="5"
+                    maxlength="4000"
+                    placeholder="写点备注 / 剧情梗概…"
+                  />
                 </section>
+
+                <div v-if="editing" class="edit-savebar">
+                  <button class="act-btn" type="button" :disabled="saving" @click="saveEdit">
+                    {{ saving ? '保存中…' : '保存修改' }}
+                  </button>
+                  <button class="act-btn" type="button" :disabled="saving" @click="cancelEdit">取消</button>
+                </div>
               </template>
 
               <!-- 标记 -->
               <template v-else-if="tab === 'markers'">
+                <div class="marker-tools">
+                  <button
+                    class="act-btn"
+                    type="button"
+                    :disabled="!canWrite || markerSaving"
+                    :title="canWrite ? '把当前播放位置记成一个标记' : '当前站端为只读'"
+                    @click="addMarkerAtCurrent"
+                  >
+                    {{ markerSaving ? '添加中…' : '＋ 在当前时间加标记' }}
+                  </button>
+                  <span class="kbd-hint">点标记可跳转</span>
+                </div>
                 <div v-if="markers.length" class="marker-list">
                   <button
                     v-for="m in markers"
@@ -172,7 +303,7 @@
                 </div>
                 <div v-else class="empty-panel">
                   <p class="empty-title">还没有标记</p>
-                  <p class="empty-sub">在播放器里定位到某一刻后添加（下一版接入）。</p>
+                  <p class="empty-sub">播放到想记的位置，点上面的「＋ 在当前时间加标记」。</p>
                 </div>
               </template>
 
@@ -186,9 +317,12 @@
                   <div><dt>雪碧图</dt><dd>{{ video.hasSprite ? '有' : '无' }}</dd></div>
                   <div><dt>浏览器可播</dt><dd>{{ video.browserOk === false ? '否' : '是' }}</dd></div>
                 </dl>
-                <div class="panel-sec">
-                  <button class="act-btn act-btn--wide" type="button" disabled title="原型下一版接入">重新扫描这一条</button>
-                  <button class="act-btn act-btn--wide" type="button" disabled title="原型下一版接入">重新生成缩略图</button>
+                <div class="panel-sec file-actions">
+                  <button class="act-btn act-btn--wide" type="button" @click="copyRel">复制相对路径</button>
+                  <a class="act-btn act-btn--wide" href="/admin-ui/" target="_blank" rel="noopener">
+                    去管理后台（重扫 / 重建缩略图）
+                  </a>
+                  <p class="muted">重扫与缩略图重建会改磁盘文件，仍放在管理后台，不在站端直接做。</p>
                 </div>
               </template>
 
@@ -207,6 +341,41 @@
           </button>
         </div>
       </template>
+
+      <el-dialog v-model="plOpen" title="加入播放列表" width="380px" append-to-body align-center>
+        <div class="pl-pick-list">
+          <button
+            v-for="p in playlists"
+            :key="p.id"
+            class="pl-pick"
+            type="button"
+            :disabled="plBusy"
+            @click="addToPlaylist(p)"
+          >
+            <span class="pl-name">{{ p.name }}</span>
+            <span class="pl-count">{{ p.count != null ? p.count + ' 条' : '' }}</span>
+          </button>
+          <p v-if="!playlists.length" class="muted">还没有播放列表，先在下面建一个。</p>
+        </div>
+        <div class="pl-new">
+          <input
+            v-model="newPlaylistName"
+            class="pl-input"
+            type="text"
+            maxlength="40"
+            placeholder="新建播放列表名称"
+            @keyup.enter="createAndAdd"
+          />
+          <button
+            class="act-btn"
+            type="button"
+            :disabled="!newPlaylistName.trim() || plBusy"
+            @click="createAndAdd"
+          >
+            {{ plBusy ? '处理中…' : '新建并加入' }}
+          </button>
+        </div>
+      </el-dialog>
     </div>
   </div>
 </template>
@@ -214,7 +383,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import Player from '@/components/player/Player.vue'
 import { mediaStreamSource } from '@/components/player/sources/mediaStream'
@@ -226,12 +395,19 @@ import { subtitleStylePlugin } from '@/components/player/plugins/subtitleStyle'
 import { gainPlugin } from '@/components/player/plugins/gain'
 import {
   addFav,
+  addPlaylistVideos,
+  createPlaylist,
   delFav,
+  getEditPolicy,
   getIndex,
   getVideo,
   getVideoMeta,
   getVideoSynopsis,
   getUser,
+  listPlaylists,
+  listTags,
+  saveVideoMeta,
+  saveVideoSynopsis,
   useMediaApi
 } from '@/composables/useMediaApi'
 
@@ -249,9 +425,22 @@ const fav = ref(false)
 const favBusy = ref(false)
 const rating = ref(0)
 const metaTags = ref([])
+const metaTagIds = ref([])
 const markers = ref([])
 const synopsis = ref('')
 const playerRef = ref(null)
+const canWrite = ref(false)
+const allTags = ref([])
+const editing = ref(false)
+const editTagIds = ref([])
+const editSynopsis = ref('')
+const saving = ref(false)
+const ratingSaving = ref(false)
+const markerSaving = ref(false)
+const playlists = ref([])
+const plOpen = ref(false)
+const plBusy = ref(false)
+const newPlaylistName = ref('')
 
 const TABS = computed(() => [
   { key: 'detail', label: '详情' },
@@ -264,10 +453,12 @@ async function loadMeta() {
   const v = video.value
   if (!v) return
   const id = String(v.id)
-  const [userRes, metaRes, synRes] = await Promise.allSettled([
+  const [userRes, metaRes, synRes, policyRes, tagsRes] = await Promise.allSettled([
     getUser({ silent: true }),
     getVideoMeta(id, { silent: true }),
-    getVideoSynopsis(id, { silent: true })
+    getVideoSynopsis(id, { silent: true }),
+    getEditPolicy({ silent: true }),
+    listTags({ silent: true })
   ])
   if (userRes.status === 'fulfilled') {
     const favs = (userRes.value && userRes.value.favorites) || []
@@ -276,13 +467,23 @@ async function loadMeta() {
   if (metaRes.status === 'fulfilled') {
     const m = metaRes.value || {}
     rating.value = Number(m.rating) || 0
-    metaTags.value = (m.tags || []).map((t) => (t && t.name) || '').filter(Boolean)
+    const tags = Array.isArray(m.tags) ? m.tags : []
+    metaTags.value = tags.map((t) => (t && t.name) || '').filter(Boolean)
+    metaTagIds.value = tags.map((t) => Number(t && t.id)).filter((n) => n > 0)
     markers.value = Array.isArray(m.markers) ? m.markers : []
   }
   if (synRes.status === 'fulfilled') {
     const s = synRes.value || {}
     synopsis.value = String(s.synopsis || '').trim()
   }
+  if (policyRes.status === 'fulfilled') {
+    const p = policyRes.value || {}
+    canWrite.value = p.canWrite === true && p.level !== 'off'
+  }
+  if (tagsRes.status === 'fulfilled') {
+    allTags.value = Array.isArray(tagsRes.value) ? tagsRes.value : []
+  }
+  editing.value = false
 }
 
 async function load() {
@@ -290,8 +491,12 @@ async function load() {
   fav.value = false
   rating.value = 0
   metaTags.value = []
+  metaTagIds.value = []
   markers.value = []
   synopsis.value = ''
+  editing.value = false
+  editTagIds.value = []
+  editSynopsis.value = ''
   try {
     const data = await getIndex({ silent: false })
     const labels = {}
@@ -327,6 +532,194 @@ async function toggleFav() {
     ElMessage.error('收藏失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
   } finally {
     favBusy.value = false
+  }
+}
+
+/* ------------------------------------------------------------ 编辑（评分 / 标签 / 备注） */
+function startEdit() {
+  if (!canWrite.value) return
+  editTagIds.value = [...metaTagIds.value]
+  editSynopsis.value = synopsis.value
+  editing.value = true
+  tab.value = 'detail'
+}
+
+function cancelEdit() {
+  editing.value = false
+}
+
+function toggleEdit() {
+  if (editing.value) cancelEdit()
+  else startEdit()
+}
+
+function toggleEditTag(id) {
+  const n = Number(id)
+  if (!n) return
+  const idx = editTagIds.value.indexOf(n)
+  if (idx >= 0) editTagIds.value.splice(idx, 1)
+  else editTagIds.value.push(n)
+}
+
+async function saveEdit() {
+  const v = video.value
+  if (!v || saving.value) return
+  saving.value = true
+  try {
+    await saveVideoMeta(String(v.id), { tagIds: editTagIds.value })
+    await saveVideoSynopsis(String(v.id), { synopsis: editSynopsis.value.trim() || null })
+    await loadMeta()
+    ElMessage.success('已保存')
+  } catch (e) {
+    ElMessage.error('保存失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function setRating(n) {
+  const v = video.value
+  if (!v || !canWrite.value || ratingSaving.value) return
+  const value = Math.max(0, Math.min(5, Number(n) || 0)) * 20
+  const prev = rating.value
+  rating.value = value
+  ratingSaving.value = true
+  try {
+    await saveVideoMeta(String(v.id), { rating: value })
+  } catch (e) {
+    rating.value = prev
+    ElMessage.error('评分失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    ratingSaving.value = false
+  }
+}
+
+async function clearRating() {
+  const v = video.value
+  if (!v || !canWrite.value || ratingSaving.value) return
+  const prev = rating.value
+  rating.value = 0
+  ratingSaving.value = true
+  try {
+    await saveVideoMeta(String(v.id), { rating: null })
+  } catch (e) {
+    rating.value = prev
+    ElMessage.error('清除评分失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    ratingSaving.value = false
+  }
+}
+
+/* ------------------------------------------------------------ 跳去列表筛选 */
+function openStudio(name) {
+  if (!name) return
+  router.push({ path: '/v2', query: { studio: String(name) } })
+}
+
+function openTag(name) {
+  if (!name) return
+  router.push({ path: '/v2', query: { tag: String(name) } })
+}
+
+/* ------------------------------------------------------------ 播放列表 */
+async function openPlaylistPicker() {
+  plOpen.value = true
+  try {
+    const list = await listPlaylists({ silent: true })
+    playlists.value = Array.isArray(list) ? list : list && Array.isArray(list.rows) ? list.rows : []
+  } catch (e) {
+    playlists.value = []
+  }
+}
+
+async function addToPlaylist(p) {
+  const v = video.value
+  if (!v || !p || plBusy.value) return
+  plBusy.value = true
+  try {
+    await addPlaylistVideos(p.id, [String(v.id)])
+    ElMessage.success('已加入《' + (p.name || '播放列表') + '》')
+    plOpen.value = false
+  } catch (e) {
+    ElMessage.error('加入失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    plBusy.value = false
+  }
+}
+
+async function createAndAdd() {
+  const v = video.value
+  const name = newPlaylistName.value.trim()
+  if (!v || !name || plBusy.value) return
+  plBusy.value = true
+  try {
+    const p = await createPlaylist({ name })
+    const id = p && (p.id || (p.playlist && p.playlist.id))
+    if (!id) throw new Error('新建播放列表没有返回 id')
+    await addPlaylistVideos(id, [String(v.id)])
+    ElMessage.success('已新建《' + name + '》并加入')
+    newPlaylistName.value = ''
+    plOpen.value = false
+  } catch (e) {
+    ElMessage.error('新建失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    plBusy.value = false
+  }
+}
+
+/* ------------------------------------------------------------ 标记 */
+function currentSec() {
+  const st = playerRef.value && playerRef.value.player && playerRef.value.player.state
+  return Math.max(0, Number(st && st.currentTime) || 0)
+}
+
+async function addMarkerAtCurrent() {
+  const v = video.value
+  if (!v || !canWrite.value || markerSaving.value) return
+  const pos = Number(currentSec().toFixed(2))
+  if (!(pos > 0)) {
+    ElMessage.warning('先播放到要标记的位置')
+    return
+  }
+  let label = ''
+  try {
+    const r = await ElMessageBox.prompt('给 ' + markerTime(pos) + ' 这个位置起个名字（可留空）', '加标记', {
+      confirmButtonText: '添加',
+      cancelButtonText: '取消',
+      inputPlaceholder: '例如：名场面',
+      inputValue: ''
+    })
+    label = (r && r.value) || ''
+  } catch (e) {
+    return
+  }
+  markerSaving.value = true
+  try {
+    const next = markers.value.map((m) => ({
+      pos: Number(m.pos) || 0,
+      endPos: m.endPos == null ? null : Number(m.endPos),
+      label: m.label || '',
+      color: m.color || ''
+    }))
+    next.push({ pos, endPos: null, label: String(label).trim(), color: '' })
+    await saveVideoMeta(String(v.id), { markers: next })
+    await loadMeta()
+    ElMessage.success('标记已添加')
+  } catch (e) {
+    ElMessage.error('加标记失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    markerSaving.value = false
+  }
+}
+
+async function copyRel() {
+  const rel = video.value && video.value.rel
+  if (!rel) return
+  try {
+    await navigator.clipboard.writeText(rel)
+    ElMessage.success('相对路径已复制')
+  } catch (e) {
+    ElMessage.warning('复制失败，请手动选择')
   }
 }
 
@@ -458,7 +851,7 @@ async function copyLink() {
 }
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 @use '@/views/media/mediaTheme.scss' with ($global: false);
 
 .detail-page {
@@ -784,4 +1177,188 @@ async function copyLink() {
   .player-stage { height: min(52vh, 460px); }
   .side-open { display: none; }
 }
+
+/* ------------------------------------------------------------ 分区（2026-11-30） */
+.section-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-2);
+  padding: 10px 12px 12px;
+  margin-bottom: 10px;
+}
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 2px 8px;
+}
+.section-head h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--fg);
+}
+.section-sub { font-size: 11.5px; color: var(--fg-dim); }
+.section-card .player-stage { border-radius: 8px; }
+.action-card { padding: 4px 12px; }
+.action-card .action-bar { padding: 6px 0; }
+
+/* 右栏分区卡片 */
+.panel-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 10px 12px 12px;
+  margin-bottom: 10px;
+}
+.panel-card:last-child { margin-bottom: 0; }
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.panel-head h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: 0.3px;
+}
+.panel-sub { margin-left: auto; font-size: 11px; color: var(--fg-dim); }
+.panel-card .meta-grid { margin: 0; }
+
+/* 星级：可点 */
+.stars { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.star {
+  border: 0;
+  background: transparent;
+  padding: 0 1px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--line-2);
+  cursor: pointer;
+}
+.star.is-on { color: var(--warn); }
+.star:hover:not(:disabled) { transform: translateY(-1px); }
+.star:disabled { cursor: not-allowed; }
+.stars.is-readonly .star { cursor: default; }
+.star-text { margin-left: 6px; font-size: 11.5px; color: var(--fg-dim); }
+.star-clear {
+  margin-left: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.star-clear:hover { color: var(--fg); }
+
+/* 标签选择器 */
+.tag-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.tag-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  min-height: 22px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.tag-opt input { display: none; }
+.tag-opt.is-on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+.edit-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 12.5px;
+  line-height: 1.6;
+  padding: 8px 10px;
+  resize: vertical;
+  outline: none;
+}
+.edit-textarea:focus { border-color: var(--accent); }
+.edit-savebar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 8px 0 2px;
+  background: linear-gradient(180deg, transparent, var(--bg-2) 30%);
+}
+.link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* 标记工具条 */
+.marker-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* 文件 tab 操作 */
+.file-actions .act-btn + .act-btn { margin-top: 0; }
+.file-actions .muted { margin: 8px 0 0; line-height: 1.6; }
+a.act-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+
+/* 播放列表弹窗 */
+.pl-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.pl-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.pl-pick:hover { border-color: var(--accent); color: var(--accent); }
+.pl-name { flex: 1 1 auto; }
+.pl-count { font-size: 11.5px; color: var(--fg-dim); }
+.pl-new { display: flex; gap: 8px; margin-top: 12px; }
+.pl-input {
+  flex: 1 1 auto;
+  height: 30px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 12.5px;
+  padding: 0 9px;
+  outline: none;
+}
+.pl-input:focus { border-color: var(--accent); }
 </style>

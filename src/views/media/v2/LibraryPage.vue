@@ -228,7 +228,32 @@ async function load() {
   restoreScroll()
 }
 
-onMounted(load)
+/* 从详情页「工作室 / 标签」跳回来时带 query，落成对应筛选 */
+function applyRouteFilters() {
+  const q = (route && route.query) || {}
+  const addTo = (key, val) => {
+    const v = String(val == null ? '' : val).trim()
+    if (v && !filters[key].includes(v)) filters[key].push(v)
+  }
+  addTo('studios', q.studio)
+  addTo('tags', q.tag)
+  addTo('persons', q.person)
+  addTo('dirs', q.dir)
+}
+
+onMounted(() => {
+  applyRouteFilters()
+  load()
+})
+
+watch(
+  () => route.query,
+  () => {
+    applyRouteFilters()
+    page.value = 1
+  },
+  { deep: true }
+)
 
 /* ------------------------------------------------------------ 筛选 */
 const query = ref('')
@@ -572,7 +597,7 @@ onBeforeUnmount(saveScroll)
 const sideOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 900)
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 @use '@/views/media/mediaTheme.scss' with ($global: false);
 
 .lib-page {
