@@ -135,14 +135,14 @@ async function doLogin(identifier, password) {
 }
 
 /**
- * 注册（邀请码模式）
+ * 注册（开放注册；2026-11-30 起不再需要邀请码）
  *
  * P5.79 起后端是「审核制」：注册成功返回 { user, pending:true, message }，**没有 token**。
  * 因此这里不再自动登录——待审核账号登录必然 403，硬登一次只会把「注册成功」变成一条红色错误。
  * 是否自动登录由响应里的 pending 决定，前端不写死：万一以后关掉审核（后端不再回 pending），
  * 旧行为（自动登录）自动恢复。
  *
- * @param {{username:string,password:string,nickname:string,inviteCode:string}} payload
+ * @param {{username:string,password:string,nickname?:string}} payload
  * @returns {Promise<object>} 后端注册响应（pending=true 表示等待审核）
  */
 async function doRegister(payload) {

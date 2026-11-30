@@ -93,13 +93,13 @@ service.interceptors.response.use(
 )
 
 /**
- * 注册账号（当前为邀请码模式）
- * 后端：POST /api/app/auth/register  body: { username, password, nickname, inviteCode }
- * 成功：200 { user: { id, username, nickname, avatar } }
+ * 注册账号（开放注册；2026-11-30 起不再需要邀请码）
+ * 后端：POST /api/app/auth/register  body: { username, password, nickname }
+ * 成功：200 { user: { id, username, nickname, avatar }, pending: true, message }
  * 失败：400 / 409 { error }
  */
-export function register({ username, password, nickname, inviteCode }) {
-  return service.post('/app/auth/register', { username, password, nickname, inviteCode })
+export function register({ username, password, nickname }) {
+  return service.post('/app/auth/register', { username, password, nickname })
 }
 
 /**

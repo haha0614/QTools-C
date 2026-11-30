@@ -672,7 +672,7 @@ onUnmounted(() => {
         <p v-else class="me-id__guest">登录后可跨设备同步收藏与浏览记录</p>
       </div>
 
-      <!-- 未登录的动作条：登录就地开悬浮窗（带一句原因），注册仍是独立页（邀请码表单不适合塞进小弹窗） -->
+      <!-- 未登录的动作条：登录就地开悬浮窗（带一句原因），注册仍是独立页（注册表单不适合塞进小弹窗） -->
       <div v-if="!loggedIn" class="me-id__actions">
         <button
           class="me-btn me-btn--primary"

@@ -4,7 +4,7 @@
         因此「页面登录」与「弹窗登录」的行为不可能分叉；两处宿主只负责登录成功之后各自要做的事。
   emit：
     success          —— 登录成功（本组件不跳转、不关弹窗，由宿主决定）
-    switch-register  —— 点了「用邀请码注册」（页面宿主跳注册页；弹窗宿主就地切到注册表单，不关窗）
+    switch-register  —— 点了「注册」（页面宿主跳注册页；弹窗宿主就地切到注册表单，不关窗）
   暴露：focusFirstInput() —— 把焦点送进用户名输入框（弹窗打开时由 AuthLoginDialog 调用）
   自动填充：用户名 autocomplete="username"、密码 autocomplete="current-password"。
         这两个值**不是**「禁止自动填充」，只是把字段语义告诉浏览器：让密码填进密码框、用户名填进用户名框，
@@ -20,7 +20,7 @@ import { syncAccount } from '@/composables/useMediaApi'
 defineProps({
   /** 顶部成功提示（如「注册成功，请登录」），空串不渲染 */
   notice: { type: String, default: '' },
-  /** 「用邀请码注册」渲染成带 href 的链接（页面宿主传 /register）；留空 → 按钮，由宿主就地切换 */
+  /** 「注册」渲染成带 href 的链接（页面宿主传 /register）；留空 → 按钮，由宿主就地切换 */
   switchHref: { type: String, default: '' }
 })
 
@@ -165,9 +165,9 @@ defineExpose({ focusFirstInput })
     </div>
 
     <p class="qt-auth-switch">
-      还没有账号？<a v-if="switchHref" :href="switchHref" @click.prevent="emit('switch-register')">用邀请码注册</a>
+      还没有账号？<a v-if="switchHref" :href="switchHref" @click.prevent="emit('switch-register')">注册</a>
       <button v-else class="qt-auth-linkbtn" type="button" @click="emit('switch-register')">
-        用邀请码注册
+        注册
       </button>
     </p>
   </div>

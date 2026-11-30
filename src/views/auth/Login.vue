@@ -4,7 +4,7 @@
         注册页）一律走全站悬浮窗 components/AuthLoginDialog.vue，不再跳这个页面。
   复用：表单本体是 components/AuthLoginForm.vue（与弹窗同一份实现），本页只负责「页面外壳 +
         登录成功后按 redirect 查询参数跳走」这件弹窗不该做的事。
-  「用邀请码注册」在弹窗里是就地切换表单；在本页是真正的跳转（独立注册页保留给深链）。
+  「注册」在弹窗里是就地切换表单；在本页是真正的跳转（独立注册页保留给深链）。
 -->
 <script setup>
 import { computed } from 'vue'

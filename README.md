@@ -8,7 +8,7 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 
 1. **本地工具（Vue 页面）**——JSON 格式化、文本字数统计、随机密码生成。**全部计算都在浏览器内完成，输入内容不上传任何服务器**：你粘贴的 JSON / 文本、生成的密码只在当前页面内存中处理；工具页向后端只发一次「某工具被访问过」的计数上报（仅上报工具 id，不含任何输入内容）。
 2. **媒体站（`public/media/` 手写静态页）**——视频库、图片相册、我的（收藏/最近播放）三个页面，纯 HTML + 原生 JS，不经 Vue Router 管理，整页跳转访问；数据来自后端 `/api/media/**` 媒体接口。
-3. **用户端账号（Vue 页面）**——注册（后端默认邀请码模式）、用户名密码登录、我的账号（含「认领本设备的匿名媒体数据」）。账号体系与若依后台**完全隔离**：独立 JWT（不同密钥 / issuer）、独立接口前缀 `/api/app/**`、独立 token 存储键 `app.token`。
+3. **用户端账号（Vue 页面）**——注册（开放注册，无需邀请码）、用户名密码登录、我的账号（含「认领本设备的匿名媒体数据」）。账号体系与若依后台**完全隔离**：独立 JWT（不同密钥 / issuer）、独立接口前缀 `/api/app/**`、独立 token 存储键 `app.token`。
 
 其他特性：明暗主题跟随系统 `prefers-color-scheme` 并记住选择；全站中文；手机 / 平板 / 桌面 4 档响应式栅格。
 
@@ -31,7 +31,7 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 | `/tool/text-count` | `views/tool/TextCount.vue` | 文本字数统计 | 输入即算五项：总字符数（含空格）/ 纯文字字符 / 汉字数量 / 英文单词数 / 总行数；另支持清空、复制、一键去除所有空格与换行 |
 | `/tool/pwd-gen` | `views/tool/PwdGen.vue` | 随机密码生成器 | 长度 4~64（默认 16），大写/小写/数字/符号四类开关；用 `crypto.getRandomValues` + 拒绝采样消除取模偏差 |
 | `/login` | `views/auth/Login.vue` | 登录 | 用户名 + 密码登录；成功跳回 `?redirect=` 指向的站内路径（缺省回首页）；401 凭证错误 / 429 频率限制给行内固定文案 |
-| `/register` | `views/auth/Register.vue` | 注册 | 邀请码注册（用户名 / 昵称 / 密码 / 确认密码 / 邀请码），成功后自动登录并跳首页 |
+| `/register` | `views/auth/Register.vue` | 注册 | 开放注册（用户名 / 密码 / 确认密码；2026-11-30 起取消邀请码），注册后等待站长审核，通过后才能登录 |
 | `/account` | `views/auth/Account.vue` | 我的账号 | `meta.requiresAuth: true`；展示昵称、用户名、注册时间、最近登录与已绑定身份，提供「认领本设备的媒体数据」与「退出登录」 |
 
 守卫与标题：`router.beforeEach` 在首次导航时用 `useAppAuth()` 单例调一次 `fetchMe()` 恢复登录态（无 token 访问 `requiresAuth` 页 → `/login?redirect=<fullPath>`）；`router.afterEach` 用 `meta.title` 设置浏览器标题，缺省回退 `APP_INFO.name`。
