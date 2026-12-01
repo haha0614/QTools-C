@@ -77,6 +77,16 @@
             <option v-for="n in PAGE_SIZES" :key="n" :value="n">{{ n }} / 页</option>
           </select>
 
+          <button
+            class="tb-btn"
+            type="button"
+            :class="{ 'is-active': selectMode }"
+            :title="selectMode ? '退出选择' : '选择'"
+            @click="toggleSelectMode"
+          >
+            <el-icon :size="15"><Select /></el-icon>
+          </button>
+
           <div class="tb-view" role="group" aria-label="视图">
             <button type="button" :class="{ 'is-active': view === 'grid' }" title="网格" @click="view = 'grid'">
               <el-icon :size="15"><Grid /></el-icon>
@@ -96,6 +106,28 @@
             aria-label="卡片大小"
             :title="'卡片大小：' + ZOOM_LABELS[zoom]"
           />
+        </div>
+
+        <div v-if="selectMode" class="lib-batch">
+          <span class="lb-count">已选 <b>{{ selected.size }}</b> 项</span>
+          <button class="lb-btn" type="button" @click="selectAllFiltered">全选当前筛选</button>
+          <button class="lb-btn" type="button" :disabled="!selected.size" @click="clearSelection">清空</button>
+          <span class="lb-sep" aria-hidden="true" />
+          <button class="lb-btn" type="button" :disabled="!selected.size || batchBusy" @click="batchFav">
+            ★ 收藏
+          </button>
+          <button class="lb-btn" type="button" :disabled="!selected.size || batchBusy" @click="openBatchPlaylist">
+            ＋ 播放列表
+          </button>
+          <button class="lb-btn" type="button" :disabled="!selected.size || batchBusy" @click="openBatchTags">
+            ＋ 标签
+          </button>
+          <button class="lb-btn" type="button" :disabled="!selected.size || batchBusy" @click="openBatchRating">
+            ★ 评分
+          </button>
+          <span class="lb-sep" aria-hidden="true" />
+          <button class="lb-btn lb-ghost" type="button" @click="exitSelect">取消</button>
+          <span v-if="batchBusy" class="lb-busy">处理中…</span>
         </div>
 
         <div v-if="chips.length" class="lib-chips">
@@ -140,7 +172,10 @@
                 :tags="videoTags(v)"
                 :persons="v.persons || []"
                 :actors="v.actors || []"
+                :select-mode="selectMode"
+                :selected="selected.has(v.id)"
                 @open="openVideo"
+                @select="toggleSelect"
                 @person="openPerson"
                 @toggle-fav="toggleFav"
               />
@@ -180,6 +215,95 @@
         </div>
       </section>
     </div>
+    <!-- 批量：加入播放列表 -->
+    <el-dialog v-model="batchPlOpen" title="加入播放列表" width="380px" align-center>
+      <div class="pl-pick-list">
+        <button
+          v-for="p in playlists"
+          :key="p.id"
+          class="pl-pick"
+          type="button"
+          :disabled="batchBusy"
+          @click="addToBatchPlaylist(p)"
+        >
+          <span class="pl-name">{{ p.name }}</span>
+          <span class="pl-count">{{ p.count != null ? p.count + ' 条' : '' }}</span>
+        </button>
+        <p v-if="!playlists.length" class="muted">还没有播放列表，先在下面建一个。</p>
+      </div>
+      <div class="pl-new">
+        <input
+          v-model="batchPlName"
+          class="pl-input"
+          type="text"
+          maxlength="40"
+          placeholder="新建播放列表名称"
+          @keyup.enter="createAndAddBatchPlaylist"
+        />
+        <button
+          class="lb-btn"
+          type="button"
+          :disabled="!batchPlName.trim() || batchBusy"
+          @click="createAndAddBatchPlaylist"
+        >
+          {{ batchBusy ? '处理中…' : '新建并加入' }}
+        </button>
+      </div>
+    </el-dialog>
+
+    <!-- 批量：加标签 -->
+    <el-dialog v-model="batchTagsOpen" title="批量加标签" width="520px" align-center>
+      <div v-if="tagsLoading" class="muted">正在载入标签…</div>
+      <div v-else class="batch-tags">
+        <button
+          v-for="t in allTags"
+          :key="t.id"
+          class="batch-tag"
+          type="button"
+          :class="{ 'is-on': batchTagIds.has(t.id) }"
+          @click="toggleBatchTag(t.id)"
+        >
+          {{ t.name }}
+        </button>
+      </div>
+      <p v-if="!tagsLoading && !allTags.length" class="muted">标签库为空。</p>
+      <template #footer>
+        <button class="lb-btn" type="button" @click="batchTagsOpen = false">取消</button>
+        <button
+          class="lb-btn lb-primary"
+          type="button"
+          :disabled="!batchTagIds.size || batchBusy"
+          @click="applyBatchTags"
+        >
+          {{ batchBusy ? '处理中…' : '加到选中 ' + selected.size + ' 部' }}
+        </button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量：评分 -->
+    <el-dialog v-model="batchRateOpen" title="批量评分" width="360px" align-center>
+      <div class="br-stars">
+        <button
+          v-for="n in 10"
+          :key="n"
+          class="br-star"
+          :class="{ on: n * 10 <= batchRating }"
+          type="button"
+          :title="n * 10 + ' 分'"
+          @click="batchRating = n * 10"
+        >
+          ★
+        </button>
+      </div>
+      <input v-model.number="batchRating" class="br-slider" type="range" min="0" max="100" step="10" />
+      <p class="muted">{{ batchRating > 0 ? batchRating + ' 分 / 100' : '0 = 清除评分' }}</p>
+      <template #footer>
+        <button class="lb-btn" type="button" @click="batchRateOpen = false">取消</button>
+        <button class="lb-btn lb-primary" type="button" :disabled="batchBusy" @click="applyBatchRating">
+          {{ batchBusy ? '处理中…' : '应用到选中 ' + selected.size + ' 部' }}
+        </button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -187,16 +311,20 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowRight, Close, Grid, List, Operation, Search } from '@element-plus/icons-vue'
+import { ArrowRight, Close, Grid, List, Operation, Search, Select } from '@element-plus/icons-vue'
 import VideoCard from '@/views/media/video/VideoCard.vue'
 import SavedFiltersMenu from './SavedFiltersMenu.vue'
 import {
   addFav,
+  addPlaylistVideos,
+  batchVideoMeta,
+  createPlaylist,
   delFav,
   deleteFilter,
   getIndex,
   getPlaylist,
   getUser,
+  listTags,
   listPlaylists,
   listFilters,
   saveFilter,
@@ -305,6 +433,56 @@ const filters = reactive({
 const playlists = ref([])
 const plLoading = ref(false)
 const plIds = ref(null)
+
+/* 多选批量（P2）：选择态 + 选中集合 + 弹窗 */
+const selectMode = ref(false)
+const selected = reactive(new Set())
+const batchBusy = ref(false)
+const selectedIds = computed(() => [...selected].map(String))
+const batchPlOpen = ref(false)
+const batchPlName = ref('')
+const batchTagsOpen = ref(false)
+const batchTagIds = reactive(new Set())
+const allTags = ref([])
+const tagsLoading = ref(false)
+const batchRateOpen = ref(false)
+const batchRating = ref(0)
+
+function toggleSelectMode() {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) {
+    selected.clear()
+    lastSelectIdx = -1
+  }
+}
+let lastSelectIdx = -1
+function toggleSelect(id, shift) {
+  const key = String(id)
+  const list = paged.value
+  const idx = list.findIndex((v) => String(v.id) === key)
+  if (shift && lastSelectIdx >= 0 && idx >= 0) {
+    const lo = Math.min(lastSelectIdx, idx)
+    const hi = Math.max(lastSelectIdx, idx)
+    for (let i = lo; i <= hi; i++) selected.add(String(list[i].id))
+    lastSelectIdx = idx
+    return
+  }
+  if (selected.has(key)) selected.delete(key)
+  else selected.add(key)
+  lastSelectIdx = idx
+}
+function selectAllFiltered() {
+  for (const v of filtered.value.slice(0, 500)) selected.add(String(v.id))
+}
+function clearSelection() {
+  selected.clear()
+  lastSelectIdx = -1
+}
+function exitSelect() {
+  selectMode.value = false
+  selected.clear()
+  lastSelectIdx = -1
+}
 
 const DUR_ITEMS = [
   { value: 'lt1', label: '1 分钟以内' },
@@ -421,6 +599,120 @@ function clearAll() {
   for (const k of Object.keys(filters)) filters[k].splice(0)
   plIds.value = null
   query.value = ''
+}
+
+/* ------------------------------------------------------------ 批量动作 */
+async function batchFav() {
+  if (!selectedIds.value.length || batchBusy.value) return
+  batchBusy.value = true
+  let ok = 0
+  for (const id of selectedIds.value) {
+    try {
+      await addFav({ kind: 'video', id })
+      favs.add(id)
+      ok++
+    } catch (e) {
+      /* 单条失败不阻断其余 */
+    }
+  }
+  batchBusy.value = false
+  if (!ok) ElMessage.error('收藏失败，请稍后重试')
+  else ElMessage.success('已收藏 ' + ok + ' 部')
+}
+
+function openBatchPlaylist() {
+  batchPlName.value = ''
+  batchPlOpen.value = true
+  if (!playlists.value.length) loadPlaylists()
+}
+
+async function addToBatchPlaylist(p) {
+  if (!p || batchBusy.value) return
+  batchBusy.value = true
+  try {
+    await addPlaylistVideos(p.id, selectedIds.value)
+    ElMessage.success('已加入《' + p.name + '》' + selectedIds.value.length + ' 部')
+    batchPlOpen.value = false
+    await loadPlaylists()
+  } catch (e) {
+    ElMessage.error('加入失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+async function createAndAddBatchPlaylist() {
+  const name = batchPlName.value.trim()
+  if (!name || batchBusy.value) return
+  batchBusy.value = true
+  try {
+    const res = await createPlaylist({ name })
+    await addPlaylistVideos(res.id, selectedIds.value)
+    ElMessage.success('已新建《' + name + '》并加入 ' + selectedIds.value.length + ' 部')
+    batchPlOpen.value = false
+    await loadPlaylists()
+  } catch (e) {
+    ElMessage.error('新建失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+function openBatchTags() {
+  batchTagIds.clear()
+  batchTagsOpen.value = true
+  if (allTags.value.length || tagsLoading.value) return
+  tagsLoading.value = true
+  listTags({ silent: true })
+    .then((res) => {
+      allTags.value = Array.isArray(res) ? res : []
+    })
+    .catch(() => {
+      allTags.value = []
+    })
+    .finally(() => {
+      tagsLoading.value = false
+    })
+}
+
+function toggleBatchTag(id) {
+  if (batchTagIds.has(id)) batchTagIds.delete(id)
+  else batchTagIds.add(id)
+}
+
+async function applyBatchTags() {
+  if (!batchTagIds.size || batchBusy.value) return
+  batchBusy.value = true
+  try {
+    await batchVideoMeta({ ids: selectedIds.value, addTagIds: [...batchTagIds].map(Number) })
+    ElMessage.success('已为 ' + selectedIds.value.length + ' 部加标签')
+    batchTagsOpen.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error('加标签失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+function openBatchRating() {
+  batchRating.value = 0
+  batchRateOpen.value = true
+}
+
+async function applyBatchRating() {
+  if (batchBusy.value) return
+  batchBusy.value = true
+  try {
+    await batchVideoMeta({ ids: selectedIds.value, rating: Number(batchRating.value) || 0 })
+    ElMessage.success('已设置 ' + selectedIds.value.length + ' 部评分')
+    batchRateOpen.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error('评分失败：' + ((e && (e.message || e.statusText)) || '网络异常'))
+  } finally {
+    batchBusy.value = false
+  }
 }
 /* ------------------------------------------------- 保存的筛选（v2） */
 const savedItems = ref([])
@@ -1063,6 +1355,73 @@ const sideOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >=
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* 批量操作条 */
+.lib-batch {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--m-space-2);
+  margin: var(--m-space-2) 0;
+  padding: var(--m-space-2) var(--m-space-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--m-radius-md);
+  background: var(--bg-2);
+}
+.lb-count { font-size: 12.5px; color: var(--fg-dim); }
+.lb-count b { color: var(--accent); }
+.lb-btn {
+  height: 28px;
+  padding: 0 var(--m-space-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--m-radius-sm);
+  background: var(--bg-3);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.lb-btn:disabled { opacity: 0.45; cursor: default; }
+.lb-btn:hover:not(:disabled) { border-color: var(--accent); }
+.lb-ghost { background: transparent; color: var(--fg-dim); }
+.lb-primary { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.lb-sep { width: 1px; height: 18px; background: var(--line); }
+.lb-busy { font-size: 12px; color: var(--fg-dim); }
+
+.batch-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--m-space-2);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.batch-tag {
+  height: 26px;
+  padding: 0 var(--m-space-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--m-radius-pill);
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.batch-tag.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.br-stars { display: flex; gap: 2px; margin-bottom: var(--m-space-2); }
+.br-star {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--line-2);
+  font-size: 18px;
+  cursor: pointer;
+}
+.br-star.on { color: var(--warn); }
+.br-slider { width: 100%; accent-color: var(--accent); }
 
 /* 已选条件 chips */
 .lib-chips {
