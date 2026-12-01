@@ -310,6 +310,34 @@ export function saveVideoSynopsis(id, payload, options) {
   })
 }
 
+/**
+ * 改相册标题 后端：PUT /api/media/album/{id}  body {title}
+ * 回包 {id, title, titlePinned:true}；需要 canWrite（owner 或 full 档）
+ */
+export function saveAlbumTitle(id, title, options) {
+  const opt = options || {}
+  return mediaRequest({
+    url: '/album/' + encodeURIComponent(String(id == null ? '' : id)),
+    method: 'put',
+    data: { title: title == null ? '' : String(title) },
+    silent: opt.silent !== false
+  })
+}
+
+/**
+ * 改相册备注 后端：PUT /api/media/album/{id}/note  body {note}
+ * null / 空串 = 清空；回包 {id, note}
+ */
+export function saveAlbumNote(id, note, options) {
+  const opt = options || {}
+  return mediaRequest({
+    url: '/album/' + encodeURIComponent(String(id == null ? '' : id)) + '/note',
+    method: 'put',
+    data: { note: note == null ? null : String(note) },
+    silent: opt.silent !== false
+  })
+}
+
 /* ------------------------------------------------------------ 作品简介自动生成（P5.47） */
 
 /**
@@ -979,6 +1007,8 @@ const mediaApi = {
   // 作品简介（P5.38）
   getVideoSynopsis,
   saveVideoSynopsis,
+  saveAlbumTitle,
+  saveAlbumNote,
   // 作品简介自动生成（P5.47）
   getSynopsisCapabilities,
   generateSynopsisTemplate,

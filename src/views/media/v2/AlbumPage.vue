@@ -12,6 +12,17 @@
           <span>图片站</span>
         </RouterLink>
         <span class="ap-spacer" />
+        <template v-if="canWrite">
+          <template v-if="!editing">
+            <button class="ap-edit" type="button" @click="startEdit">编辑</button>
+          </template>
+          <template v-else>
+            <button class="ap-edit ap-edit--primary" type="button" :disabled="saving" @click="saveEdit">
+              {{ saving ? '保存中…' : '保存' }}
+            </button>
+            <button class="ap-edit" type="button" :disabled="saving" @click="cancelEdit">取消</button>
+          </template>
+        </template>
         <a v-if="album" class="ap-legacy" :href="legacyHref" target="_blank" rel="noopener">在旧版打开</a>
       </div>
 
@@ -27,7 +38,16 @@
             <img v-if="coverUrl" :src="coverUrl" :alt="album.title" />
           </div>
           <div class="ap-info">
-            <h1 class="ap-title">{{ album.title }}</h1>
+            <h1 v-if="!editing" class="ap-title">{{ album.title }}</h1>
+            <input
+              v-else
+              v-model="editTitle"
+              class="ap-title-input"
+              type="text"
+              maxlength="200"
+              placeholder="相册名（必填）"
+              aria-label="相册名"
+            />
             <p class="ap-meta">
               <span>{{ album.person || '未归类' }}</span>
               <span class="ap-dot">·</span>
@@ -41,7 +61,16 @@
             <p v-if="album.persons && album.persons.length > 1" class="ap-persons">
               <span v-for="p in album.persons" :key="p" class="ap-pchip">{{ p }}</span>
             </p>
-            <p v-if="album.note" class="ap-note">{{ album.note }}</p>
+            <textarea
+              v-if="editing"
+              v-model="editNote"
+              class="ap-note-input"
+              rows="3"
+              maxlength="1000"
+              placeholder="相册备注（可留空；重扫不会覆盖）"
+              aria-label="相册备注"
+            />
+            <p v-else-if="album.note" class="ap-note">{{ album.note }}</p>
           </div>
         </header>
 
@@ -68,19 +97,29 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import {
   getAlbum,
   photoThumbUrl,
   photoThumbUrlByHash,
+  saveAlbumNote,
+  saveAlbumTitle,
   thumbUrlFromRel
 } from '@/composables/useMediaApi'
+import { useMediaEditPolicy } from '@/composables/useMediaEditPolicy'
+
+const { canWrite, loadEditPolicy } = useMediaEditPolicy()
 
 const route = useRoute()
 const router = useRouter()
 const albumId = computed(() => String((route.params && route.params.id) || ''))
 const album = ref(null)
 const loading = ref(true)
+const editing = ref(false)
+const saving = ref(false)
+const editTitle = ref('')
+const editNote = ref('')
 
 const RATING_LABELS = { general: '大众级', guidance: '指导级', restricted: '限制级' }
 const ratingLabel = computed(() => {
@@ -129,8 +168,71 @@ async function load() {
   }
 }
 
-onMounted(load)
-watch(albumId, load)
+function startEdit() {
+  const a = album.value
+  if (!a) return
+  editTitle.value = a.title || ''
+  editNote.value = a.note || ''
+  editing.value = true
+}
+
+function cancelEdit() {
+  editing.value = false
+}
+
+async function saveEdit() {
+  const a = album.value
+  if (!a || saving.value) return
+  const title = editTitle.value.trim()
+  if (!title) {
+    ElMessage.warning('相册名不能为空')
+    return
+  }
+  if (title.length > 200) {
+    ElMessage.warning('相册名最长 200 个字符')
+    return
+  }
+  const note = editNote.value.trim()
+  if (note.length > 1000) {
+    ElMessage.warning('备注最长 1000 个字符')
+    return
+  }
+  const titleChanged = title !== (a.title || '')
+  const noteChanged = note !== (a.note || '')
+  if (!titleChanged && !noteChanged) {
+    editing.value = false
+    return
+  }
+  saving.value = true
+  try {
+    let nextTitle = a.title
+    let nextNote = a.note
+    if (titleChanged) {
+      const res = await saveAlbumTitle(a.id, title, { silent: false })
+      nextTitle = (res && res.title) || title
+    }
+    if (noteChanged) {
+      const res = await saveAlbumNote(a.id, note, { silent: false })
+      nextNote = res && res.note != null ? res.note : note || null
+    }
+    album.value = { ...a, title: nextTitle, note: nextNote }
+    editing.value = false
+    ElMessage.success('已保存')
+  } catch (e) {
+    ElMessage.error('保存失败：' + ((e && e.message) || '请稍后重试'))
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(() => {
+  loadEditPolicy()
+  load()
+})
+watch(albumId, () => {
+  editing.value = false
+  load()
+})
 </script>
 
 <style scoped lang="scss">
@@ -189,6 +291,49 @@ watch(albumId, load)
   color: var(--fg);
 }
 .ap-note { margin: var(--m-space-2) 0 0; font-size: 12.5px; line-height: 1.7; color: var(--fg); white-space: pre-wrap; }
+.ap-edit {
+  height: 28px;
+  margin-left: var(--m-space-2);
+  padding: 0 var(--m-space-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--m-radius-sm);
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ap-edit:hover { border-color: var(--accent); }
+.ap-edit--primary { border-color: var(--accent); color: var(--accent); }
+.ap-edit:disabled { opacity: 0.6; cursor: default; }
+.ap-title-input {
+  display: block;
+  width: 100%;
+  margin: 2px 0 var(--m-space-2);
+  padding: 2px var(--m-space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--m-radius-sm);
+  background: var(--bg-2);
+  color: var(--fg);
+  font-size: 22px;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+.ap-note-input {
+  display: block;
+  width: 100%;
+  margin-top: var(--m-space-2);
+  padding: var(--m-space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--m-radius-sm);
+  background: var(--bg-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.7;
+  resize: vertical;
+  box-sizing: border-box;
+}
 
 .ap-grid {
   display: grid;
