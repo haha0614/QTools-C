@@ -114,7 +114,7 @@
                   队列 {{ queueIndex + 1 }} / {{ queue.ids.length }}
                 </button>
                 <span class="action-spacer" />
-                <span v-if="canWrite" class="kbd-hint">可直接点右栏星级评分，或进入编辑改标签 / 备注</span>
+                <span v-if="canWrite" class="kbd-hint">评分 / 标签 / 备注可在右栏改 · 空格播放、←/→ 快进退、A/B 循环（? 帮助）</span>
                 <span v-else class="kbd-hint">站端只读：评分 / 标签 / 备注不可改</span>
               </div>
             </section>
@@ -470,6 +470,8 @@ import { fileSource } from '@/components/player/sources/hls'
 import { mediaCapabilities, mediaPlayPlan } from '@/views/media/video/playerBridge'
 import { mediaPlugins } from '@/views/media/video/playerBridgePlugins'
 import { frameStepPlugin } from '@/components/player/plugins/frameStep'
+import { hotkeysPlugin } from '@/components/player/plugins/hotkeys'
+import { abLoopPlugin } from '@/components/player/plugins/abLoop'
 import { subtitleStylePlugin } from '@/components/player/plugins/subtitleStyle'
 import { gainPlugin } from '@/components/player/plugins/gain'
 import {
@@ -1175,7 +1177,9 @@ const features = computed(() => {
     ...mediaPlugins(),
     frameStepPlugin({ fps }),
     subtitleStylePlugin(),
-    gainPlugin()
+    gainPlugin(),
+    hotkeysPlugin({ fps }),
+    abLoopPlugin()
   ]
 })
 
