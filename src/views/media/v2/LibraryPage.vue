@@ -150,6 +150,33 @@
           </div>
 
           <template v-else>
+            <section v-if="recentItems.length && !recentClosed" class="lib-recent" aria-label="最近观看">
+              <div class="lr-head">
+                <span class="lr-title">最近观看</span>
+                <div class="lr-actions">
+                  <button class="lr-link" type="button" @click="clearRecent">清除</button>
+                  <button class="lr-close" type="button" aria-label="关闭最近观看" @click="dismissRecent">×</button>
+                </div>
+              </div>
+              <div class="lr-strip">
+                <button
+                  v-for="it in recentItems"
+                  :key="it.id"
+                  class="lr-card"
+                  type="button"
+                  :title="it.title"
+                  @click="openVideo(it.id)"
+                >
+                  <span class="lr-thumb">
+                    <img :src="videoThumbUrl(it.id, it.poster)" alt="" loading="lazy" decoding="async" />
+                    <i v-if="recentPct(it) > 0" class="lr-prog" :style="{ width: recentPct(it) + '%' }"></i>
+                    <span class="lr-badge">{{ durText(it.dur) }}</span>
+                  </span>
+                  <span class="lr-name">{{ it.title }}</span>
+                </button>
+              </div>
+            </section>
+
             <p class="lib-count">
               共 <b>{{ sorted.length }}</b> 部作品
               <span v-if="activeCount || query" class="lib-count-more">（已筛选，库内 {{ totalCount }} 部）</span>
@@ -310,7 +337,7 @@
 <script setup>
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Close, Grid, List, Operation, Search, Select } from '@element-plus/icons-vue'
 import VideoCard from '@/views/media/video/VideoCard.vue'
 import SavedFiltersMenu from './SavedFiltersMenu.vue'
@@ -344,6 +371,55 @@ const ratingLabels = ref({})
 
 const indexStats = ref({})
 
+/* ------------------------------------------------------------ 最近观看（localStorage，与旧站同键） */
+const RECENT_KEY = 'ms.recent'
+const RECENT_CLOSED_KEY = 'ms.recentClosed'
+const recentRaw = ref([])
+const recentClosed = ref(false)
+function readRecent() {
+  try {
+    recentClosed.value = localStorage.getItem(RECENT_CLOSED_KEY) === '1'
+    const arr = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    recentRaw.value = Array.isArray(arr) ? arr : []
+  } catch (e) {
+    recentRaw.value = []
+  }
+}
+readRecent()
+const recentItems = computed(() => {
+  const byId = new Map(items.value.map((v) => [String(v.id), v]))
+  const out = []
+  for (const r of recentRaw.value) {
+    if (!r || !r.id) continue
+    const v = byId.get(String(r.id))
+    if (!v) continue
+    out.push({ id: v.id, title: v.title, poster: v.poster, dur: r.dur || v.dur || 0, pos: r.pos || 0 })
+    if (out.length >= 10) break
+  }
+  return out
+})
+function recentPct(it) {
+  return it.dur > 0 ? Math.min(100, (it.pos / it.dur) * 100) : 0
+}
+function dismissRecent() {
+  recentClosed.value = true
+  try { localStorage.setItem(RECENT_CLOSED_KEY, '1') } catch (e) { /* 忽略 */ }
+}
+async function clearRecent() {
+  try {
+    await ElMessageBox.confirm('清空「最近观看」后无法恢复，确定继续？', '清空最近观看', {
+      type: 'warning',
+      confirmButtonText: '清空',
+      cancelButtonText: '取消'
+    })
+  } catch (e) {
+    return
+  }
+  try { localStorage.removeItem(RECENT_KEY) } catch (e) { /* 忽略 */ }
+  recentRaw.value = []
+}
+
+
 async function load() {
   loading.value = true
   loadError.value = ''
@@ -352,6 +428,7 @@ async function load() {
     const list = Array.isArray(data && data.videos) ? data.videos : []
     // 段（segSeq>0）不单独成卡：与 VideoPage 的 gridVideos 同一口径
     items.value = list.filter((v) => v && !v.segSeq)
+    readRecent()
     totalCount.value = items.value.length
     indexStats.value = (data && data.stats) || {}
     const labels = {}
@@ -1113,6 +1190,7 @@ onDeactivated(() => {
 onActivated(() => {
   if (!wasDeactivated) return
   wasDeactivated = false
+  readRecent()
   nextTick(() => {
     let top = 0
     try { top = Number(sessionStorage.getItem(SCROLL_KEY) || 0) } catch (e) { top = 0 }
@@ -1479,6 +1557,20 @@ const sideOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >=
   padding: var(--m-space-3) var(--m-space-4) var(--m-space-6);
   scrollbar-width: thin;
 }
+
+.lib-recent { margin: 0 0 var(--m-space-4); }
+.lr-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--m-space-2); }
+.lr-title { font-size: 12px; color: var(--fg-dim); letter-spacing: 0.06em; }
+.lr-actions { display: flex; align-items: center; gap: var(--m-space-2); }
+.lr-link, .lr-close { padding: 0; border: 0; background: transparent; color: var(--fg-dim); font: inherit; font-size: 12px; cursor: pointer; }
+.lr-close { font-size: 15px; line-height: 1; }
+.lr-strip { display: flex; gap: var(--m-space-2); overflow-x: auto; padding-bottom: var(--m-space-1); }
+.lr-card { flex: 0 0 148px; width: 148px; padding: 0; border: 0; background: transparent; color: var(--fg); text-align: left; cursor: pointer; }
+.lr-thumb { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--m-radius-sm); overflow: hidden; background: var(--bg-3); }
+.lr-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lr-prog { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+.lr-badge { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 10px; line-height: 15px; }
+.lr-name { display: block; margin-top: 4px; overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 
 .lib-count {
   margin: 2px 2px var(--m-space-3);
