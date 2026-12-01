@@ -195,7 +195,9 @@ import {
   delFav,
   deleteFilter,
   getIndex,
+  getPlaylist,
   getUser,
+  listPlaylists,
   listFilters,
   saveFilter,
   videoThumbUrl
@@ -259,6 +261,7 @@ function applyRouteFilters() {
   addTo('tags', q.tag)
   addTo('persons', q.person)
   addTo('dirs', q.dir)
+  if (q.pl && !filters.pl.length) filters.pl = [String(q.pl)]
   const sizes = q.size == null ? [] : Array.isArray(q.size) ? q.size : String(q.size).split(',')
   for (const s of sizes) {
     const v = String(s || '').trim()
@@ -271,6 +274,7 @@ onMounted(() => {
   applyRouteFilters()
   load()
   loadSavedFilters()
+  loadPlaylists()
 })
 
 watch(
@@ -293,8 +297,14 @@ const filters = reactive({
   ress: [],
   sizes: [],
   avail: [],
-  tags: []
+  tags: [],
+  pl: []
 })
+
+/* 播放列表筛选：单选；条目 id 需要单独拉详情 */
+const playlists = ref([])
+const plLoading = ref(false)
+const plIds = ref(null)
 
 const DUR_ITEMS = [
   { value: 'lt1', label: '1 分钟以内' },
@@ -371,6 +381,9 @@ const secAvail = computed(() => {
   return n ? [{ value: 'unsafe', label: '可能无法播放', count: n }] : []
 })
 const secTags = computed(() => tally(items.value, (v) => (v.tags || []).map((t) => (Array.isArray(t) ? t[1] : t))).slice(0, 40))
+const secPlaylists = computed(() =>
+  playlists.value.map((p) => ({ value: String(p.id), label: p.name || String(p.id), count: Number(p.count) || 0 }))
+)
 
 const sections = computed(() => [
   { key: 'dirs', title: '目录', items: secDirs.value },
@@ -381,15 +394,21 @@ const sections = computed(() => [
   { key: 'ress', title: '分辨率', items: secRess.value },
   { key: 'sizes', title: '体积', items: secSizes.value },
   { key: 'avail', title: '可播性', items: secAvail.value },
+  { key: 'pl', title: '播放列表', items: secPlaylists.value },
   { key: 'tags', title: '标签', items: secTags.value }
 ])
 
-const openMap = reactive({ dirs: true, persons: true, studios: false, ratings: false, durs: false, ress: false, sizes: false, avail: false, tags: false })
+const openMap = reactive({ dirs: true, persons: true, studios: false, ratings: false, durs: false, ress: false, sizes: false, avail: false, tags: false, pl: false })
 function toggleSection(key) {
   openMap[key] = !openMap[key]
 }
 
 function toggleFilter(key, value) {
+  // 播放列表是单选：再点一次取消
+  if (key === 'pl') {
+    filters.pl = filters.pl[0] === value ? [] : [value]
+    return
+  }
   const arr = filters[key]
   const i = arr.indexOf(value)
   if (i >= 0) arr.splice(i, 1)
@@ -400,6 +419,7 @@ const activeCount = computed(() => Object.keys(filters).reduce((n, k) => n + fil
 
 function clearAll() {
   for (const k of Object.keys(filters)) filters[k].splice(0)
+  plIds.value = null
   query.value = ''
 }
 /* ------------------------------------------------- 保存的筛选（v2） */
@@ -436,6 +456,41 @@ const suggestSavedName = computed(() => {
   if (filters.avail.indexOf('unsafe') >= 0) parts.push('可能无法播放')
   return parts.length ? parts.join(' · ') : '全部作品'
 })
+
+function loadPlaylists() {
+  return listPlaylists({ silent: true })
+    .then((res) => {
+      playlists.value = Array.isArray(res) ? res : []
+    })
+    .catch(() => {
+      playlists.value = []
+    })
+}
+
+/** 选中播放列表后按 id 拉条目，过滤只认这些 id */
+async function loadPlaylistVideos(id) {
+  plIds.value = null
+  if (!id) return
+  plLoading.value = true
+  try {
+    const d = await getPlaylist(id, { silent: true })
+    const rows = (d && (d.videos || d.items || d.videoIds || d.ids)) || []
+    // 详情条目是 {videoId,title,dur,seq}；老形状可能直接给 id 字符串
+    const idOf = (x) => String(x && typeof x === 'object' ? (x.videoId != null ? x.videoId : x.id) : x)
+    const set = new Set(rows.map(idOf))
+    if (String(filters.pl[0] || '') === String(id)) plIds.value = set
+  } catch (e) {
+    if (String(filters.pl[0] || '') === String(id)) plIds.value = new Set()
+  } finally {
+    plLoading.value = false
+  }
+}
+
+watch(
+  () => filters.pl.slice(),
+  (v) => loadPlaylistVideos(v[0] || ''),
+  { deep: true }
+)
 
 function loadSavedFilters() {
   savedLoading.value = true
@@ -495,12 +550,13 @@ async function removeSavedFilter(item) {
   }
 }
 
-const SECTION_TITLES = { dirs: '目录', persons: '人物', studios: '工作室', ratings: '分级', durs: '时长', ress: '分辨率', sizes: '体积', avail: '可播性', tags: '标签' }
+const SECTION_TITLES = { dirs: '目录', persons: '人物', studios: '工作室', ratings: '分级', durs: '时长', ress: '分辨率', sizes: '体积', avail: '可播性', pl: '播放列表', tags: '标签' }
 function labelOfValue(key, value) {
   if (key === 'durs') return (DUR_ITEMS.find((d) => d.value === value) || {}).label || value
   if (key === 'ress') return (RES_ITEMS.find((d) => d.value === value) || {}).label || value
   if (key === 'sizes') return (SIZE_ITEMS.find((d) => d.value === value) || {}).label || value
   if (key === 'avail') return value === 'unsafe' ? '可能无法播放' : value
+  if (key === 'pl') return (playlists.value.find((p) => String(p.id) === String(value)) || {}).name || value
   if (key === 'ratings') return ratingLabels.value[value] || value
   return value
 }
@@ -562,6 +618,10 @@ const filtered = computed(() => {
     if (!pass(filters.ress, resBucket(v.w))) return false
     if (!pass(filters.sizes, sizeBucket(v.size))) return false
     if (filters.avail.indexOf('unsafe') >= 0 && v.browserOk !== false) return false
+    if (filters.pl.length) {
+      if (!plIds.value) return false
+      if (!plIds.value.has(String(v.id))) return false
+    }
     if (filters.persons.length) {
       const own = (v.persons || []).map((p) => (p && p.name) || p)
       if (!own.some((n) => filters.persons.indexOf(n) >= 0)) return false
