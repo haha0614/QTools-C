@@ -202,3 +202,57 @@ export function reviewInboundApprove(ids) {
     data: { ids: ids || [] }
   })
 }
+
+/* ------------------------------------------------- 视频编辑（标签/人物/工作室） */
+
+/** GET /admin/tags → 裸数组 [{id,name,color,useCount,parentId,path}]（字典很小，一次全量取） */
+export function listAdminTags() {
+  return mediaAdminRequest({ url: '/tags' })
+}
+
+/** GET /admin/persons?page=&size=&q= → { rows:[{id,name,alias,...}], total, page, size } */
+export function listAdminPersons(params) {
+  return mediaAdminRequest({ url: '/persons', params: params || {} })
+}
+
+/** PUT /admin/video/{id}/meta { tagIds:[...] } —— 全量替换该视频的标签（[] = 清空） */
+export function saveVideoTags(id, tagIds) {
+  return mediaAdminRequest({
+    url: '/video/' + encodeURIComponent(id) + '/meta',
+    method: 'put',
+    data: { tagIds: tagIds || [] }
+  })
+}
+
+/** GET /admin/video/{id}/persons → [{id,name,alias,role}]（编辑弹层回填） */
+export function getVideoPersons(id) {
+  return mediaAdminRequest({ url: '/video/' + encodeURIComponent(id) + '/persons' })
+}
+
+/** PUT /admin/videos/{id}/persons { personIds:[...] }（[] = 解除全部，后端落「素人」占位） */
+export function replaceVideoPersons(id, personIds) {
+  return mediaAdminRequest({
+    url: '/videos/' + encodeURIComponent(id) + '/persons',
+    method: 'put',
+    data: { personIds: personIds || [] }
+  })
+}
+
+/** GET /admin/video/{id}/studios → [{id,name}]（编辑弹层回填，不含已隐藏工作室） */
+export function getVideoStudios(id) {
+  return mediaAdminRequest({ url: '/video/' + encodeURIComponent(id) + '/studios' })
+}
+
+/** PUT /admin/videos/{id}/studios { studioIds:[...] }（[] = 解除全部） */
+export function replaceVideoStudios(id, studioIds) {
+  return mediaAdminRequest({
+    url: '/videos/' + encodeURIComponent(id) + '/studios',
+    method: 'put',
+    data: { studioIds: studioIds || [] }
+  })
+}
+
+/** GET /admin/video/{id}/meta → { rating, tags:[{id,name,color}], markers:[...] }（编辑弹层回填标签用） */
+export function getVideoMeta(id) {
+  return mediaAdminRequest({ url: '/video/' + encodeURIComponent(id) + '/meta' })
+}

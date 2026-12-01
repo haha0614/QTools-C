@@ -14,10 +14,19 @@ import {
   adminErrorStatus,
   adminErrorText,
   batchRating,
+  getVideoMeta,
+  getVideoPersons,
+  getVideoStudios,
+  listAdminPersons,
+  listAdminTags,
   listAdminVideos,
+  listStudios,
   listTrash,
   normalizePage,
+  replaceVideoPersons,
+  replaceVideoStudios,
   restoreTrash,
+  saveVideoTags,
   trashItem,
   trashStats,
   updateVideoRating
@@ -47,6 +56,36 @@ const selected = ref([])
 const batchRatingValue = ref('')
 const batchBusy = ref(false)
 const inlineBusy = ref('')
+
+/* ---------------- 编辑弹层（标签 / 人物 / 工作室） ---------------- */
+const editor = reactive({
+  open: false,
+  row: null,
+  saving: false,
+  error: '',
+  loading: false
+})
+const tagOptions = ref([])
+const personOptions = ref([])
+const studioOptions = ref([])
+const optionsLoaded = ref(false)
+const picked = reactive({ tags: [], persons: [], studios: [] })
+const pickFilter = reactive({ tags: '', persons: '', studios: '' })
+
+const filteredTags = computed(() => filterOptions(tagOptions.value, pickFilter.tags))
+const filteredPersons = computed(() => filterOptions(personOptions.value, pickFilter.persons))
+const filteredStudios = computed(() => filterOptions(studioOptions.value, pickFilter.studios))
+
+function filterOptions(list, keyword) {
+  const q = String(keyword || '').trim().toLowerCase()
+  if (!q) return list
+  return list.filter((o) => String(o.name || '').toLowerCase().includes(q))
+}
+
+function optionName(list, id) {
+  const hit = list.find((o) => Number(o.id) === Number(id))
+  return hit ? hit.name : '#' + id
+}
 
 const hasFilter = computed(() => !!(filters.keyword || filters.rating || filters.noTag))
 const allChecked = computed(() => rows.value.length > 0 && selected.value.length === rows.value.length)
@@ -285,6 +324,84 @@ function switchTab(name) {
   }
 }
 
+/* ---------------- 编辑弹层 ---------------- */
+async function ensureOptions() {
+  if (optionsLoaded.value) return
+  optionsLoaded.value = true
+  try {
+    const [tags, people, studios] = await Promise.all([
+      listAdminTags(),
+      listAdminPersons({ page: 1, size: 200 }),
+      listStudios()
+    ])
+    tagOptions.value = (Array.isArray(tags) ? tags : []).map((t) => ({ id: t.id, name: t.name }))
+    personOptions.value = normalizePage(people).rows.map((p) => ({ id: p.id, name: p.name }))
+    studioOptions.value = (Array.isArray(studios) ? studios : []).map((s) => ({ id: s.id, name: s.name }))
+  } catch (e) {
+    optionsLoaded.value = false
+    editor.error = adminErrorText(e, '标签/人物/工作室清单加载失败')
+  }
+}
+
+async function openEditor(row) {
+  editor.open = true
+  editor.row = row
+  editor.error = ''
+  editor.loading = true
+  picked.tags = []
+  picked.persons = []
+  picked.studios = []
+  pickFilter.tags = ''
+  pickFilter.persons = ''
+  pickFilter.studios = ''
+  ensureOptions()
+  try {
+    const [tags, persons, studios] = await Promise.all([
+      mediaOrganizeTags(row.id),
+      getVideoPersons(row.id),
+      getVideoStudios(row.id)
+    ])
+    picked.tags = (Array.isArray(tags) ? tags : []).map((t) => Number(t.id))
+    picked.persons = (Array.isArray(persons) ? persons : []).map((p) => Number(p.id))
+    picked.studios = (Array.isArray(studios) ? studios : []).map((s) => Number(s.id))
+  } catch (e) {
+    editor.error = adminErrorText(e, '当前绑定读取失败')
+  } finally {
+    editor.loading = false
+  }
+}
+
+async function mediaOrganizeTags(id) {
+  const meta = await getVideoMeta(id)
+  return meta && Array.isArray(meta.tags) ? meta.tags : []
+}
+
+function togglePick(kind, id) {
+  const list = picked[kind]
+  const idx = list.indexOf(id)
+  if (idx >= 0) list.splice(idx, 1)
+  else list.push(id)
+}
+
+async function saveEditor() {
+  if (!editor.row) return
+  editor.saving = true
+  editor.error = ''
+  const id = editor.row.id
+  try {
+    await saveVideoTags(id, picked.tags)
+    await replaceVideoPersons(id, picked.persons)
+    await replaceVideoStudios(id, picked.studios)
+    ElMessage.success('已保存标签 / 人物 / 工作室')
+    editor.open = false
+    loadVideos()
+  } catch (e) {
+    editor.error = adminErrorText(e, '保存失败（可能只有部分写入，刷新后核对）')
+  } finally {
+    editor.saving = false
+  }
+}
+
 /* ---------------- 展示工具 ---------------- */
 function posterUrl(row) {
   return row.poster ? thumbUrlFromRel(row.poster) : ''
@@ -467,6 +584,7 @@ onMounted(() => {
             <span v-if="!row.missing && !row.hidden" class="adm-dim">正常</span>
           </div>
           <div class="adm-td-actions">
+            <button class="adm-btn adm-btn--sm" @click="openEditor(row)">编辑</button>
             <button class="adm-btn adm-btn--danger adm-btn--sm" @click="removeOne(row)">移入回收站</button>
           </div>
         </div>
@@ -544,6 +662,108 @@ onMounted(() => {
         <button class="adm-page-btn" :disabled="trashPage >= trashPageCount" @click="goTrashPage(trashPage + 1)">›</button>
       </div>
     </section>
+
+    <el-dialog
+      v-model="editor.open"
+      :title="editor.row ? '编辑：' + editor.row.title : '编辑'"
+      width="760px"
+      class="adm-dialog"
+      :close-on-click-modal="!editor.saving"
+    >
+      <div v-if="editor.row" class="adm-edit">
+        <div class="adm-edit-cover">
+          <img v-if="posterUrl(editor.row)" class="adm-edit-poster" :src="posterUrl(editor.row)" :alt="editor.row.title" />
+          <span v-else class="adm-edit-poster adm-thumb--empty">—</span>
+          <p class="adm-dim">
+            封面由扫描生成（poster 路径）。手动替换需要后端 cover_pinned 支持，合同 §4.4 记成待办；暂时只能在旧版重扫后更新。
+          </p>
+        </div>
+
+        <div v-if="editor.error" class="adm-error">{{ editor.error }}</div>
+
+        <div class="adm-picks">
+          <div class="adm-pick">
+            <div class="adm-pick-head"><span>标签</span><em>{{ picked.tags.length }} 个</em></div>
+            <div v-if="picked.tags.length" class="adm-pick-chips">
+              <button
+                v-for="id in picked.tags"
+                :key="'tag' + id"
+                type="button"
+                class="adm-chip adm-chip--on"
+                @click="togglePick('tags', id)"
+              >
+                {{ optionName(tagOptions, id) }} ×
+              </button>
+            </div>
+            <input v-model.trim="pickFilter.tags" class="adm-input" placeholder="搜索标签…" />
+            <div class="adm-pick-list">
+              <label v-for="o in filteredTags" :key="'to' + o.id" class="adm-pick-item">
+                <input type="checkbox" :checked="picked.tags.includes(o.id)" @change="togglePick('tags', o.id)" />
+                <span>{{ o.name }}</span>
+              </label>
+              <span v-if="!filteredTags.length" class="adm-dim">没有匹配项</span>
+            </div>
+          </div>
+
+          <div class="adm-pick">
+            <div class="adm-pick-head"><span>人物</span><em>{{ picked.persons.length }} 个</em></div>
+            <div v-if="picked.persons.length" class="adm-pick-chips">
+              <button
+                v-for="id in picked.persons"
+                :key="'p' + id"
+                type="button"
+                class="adm-chip adm-chip--on"
+                @click="togglePick('persons', id)"
+              >
+                {{ optionName(personOptions, id) }} ×
+              </button>
+            </div>
+            <input v-model.trim="pickFilter.persons" class="adm-input" placeholder="搜索人物…" />
+            <div class="adm-pick-list">
+              <label v-for="o in filteredPersons" :key="'po' + o.id" class="adm-pick-item">
+                <input type="checkbox" :checked="picked.persons.includes(o.id)" @change="togglePick('persons', o.id)" />
+                <span>{{ o.name }}</span>
+              </label>
+              <span v-if="!filteredPersons.length" class="adm-dim">没有匹配项</span>
+            </div>
+          </div>
+
+          <div class="adm-pick">
+            <div class="adm-pick-head"><span>工作室</span><em>{{ picked.studios.length }} 个</em></div>
+            <div v-if="picked.studios.length" class="adm-pick-chips">
+              <button
+                v-for="id in picked.studios"
+                :key="'s' + id"
+                type="button"
+                class="adm-chip adm-chip--on"
+                @click="togglePick('studios', id)"
+              >
+                {{ optionName(studioOptions, id) }} ×
+              </button>
+            </div>
+            <input v-model.trim="pickFilter.studios" class="adm-input" placeholder="搜索工作室…" />
+            <div class="adm-pick-list">
+              <label v-for="o in filteredStudios" :key="'so' + o.id" class="adm-pick-item">
+                <input type="checkbox" :checked="picked.studios.includes(o.id)" @change="togglePick('studios', o.id)" />
+                <span>{{ o.name }}</span>
+              </label>
+              <span v-if="!filteredStudios.length" class="adm-dim">没有匹配项</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="adm-dim">人物清空 = 解除全部绑定（后端落「素人」占位）；工作室清空 = 解除全部绑定。</p>
+      </div>
+
+      <template #footer>
+        <div class="adm-dialog-foot">
+          <button class="adm-btn" :disabled="editor.saving" @click="editor.open = false">取消</button>
+          <button class="adm-btn adm-btn--primary" :disabled="editor.saving || editor.loading" @click="saveEditor">
+            {{ editor.saving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -691,7 +911,7 @@ onMounted(() => {
 
 .adm-table--video .adm-thead,
 .adm-table--video .adm-row {
-  grid-template-columns: 32px minmax(240px, 2.2fr) minmax(120px, 1fr) 150px 120px 96px 128px;
+  grid-template-columns: 32px minmax(220px, 2.2fr) minmax(110px, 1fr) 150px 116px 88px 172px;
 }
 
 .adm-table--trash .adm-thead,
@@ -783,6 +1003,127 @@ onMounted(() => {
 @media (max-width: 900px) {
   .adm-page :deep(.adm-card) {
     overflow-x: auto;
+  }
+}
+
+/* ---------------- 编辑弹层 ---------------- */
+.adm-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--m-space-3);
+}
+
+.adm-edit-cover {
+  display: flex;
+  align-items: center;
+  gap: var(--m-space-3);
+}
+
+.adm-edit-poster {
+  width: 120px;
+  height: 68px;
+  flex: 0 0 auto;
+  object-fit: cover;
+  border-radius: var(--m-radius-xs);
+  border: 1px solid var(--line);
+  background: var(--bg-3);
+}
+
+.adm-edit-cover p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.adm-picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--m-space-3);
+}
+
+.adm-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--m-radius-sm);
+  background: var(--bg-3);
+}
+
+.adm-pick-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.adm-pick-head em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--fg-dim);
+}
+
+.adm-pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.adm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--m-radius-pill);
+  background: transparent;
+  color: var(--fg);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.adm-chip--on {
+  border-color: rgba(64, 158, 255, 0.45);
+  background: rgba(64, 158, 255, 0.12);
+  color: var(--accent);
+}
+
+.adm-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 168px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.adm-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.adm-pick-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.adm-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--m-space-2);
+}
+
+@media (max-width: 900px) {
+  .adm-picks {
+    grid-template-columns: 1fr;
   }
 }
 </style>
