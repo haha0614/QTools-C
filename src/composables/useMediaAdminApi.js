@@ -89,3 +89,25 @@ export function updateStudio(id, data) {
 export function deleteStudio(id) {
   return mediaAdminRequest({ url: '/studios/' + encodeURIComponent(id), method: 'delete' })
 }
+
+/* ------------------------------------------------------------------ 人物 */
+
+/** GET /admin/persons?q=&page=&size= → { rows: personNode[], total, page, size }（服务端分页） */
+export function listPersons(params) {
+  return mediaAdminRequest({ url: '/persons', params: params || {} })
+}
+
+/** POST /admin/persons { name, alias?, gender?, birthday?, note? }（重名 409） */
+export function createPerson(data) {
+  return mediaAdminRequest({ url: '/persons', method: 'post', data: data || {} })
+}
+
+/** PUT /admin/persons/{id} —— 字段出现即覆盖，显式 null 清空 */
+export function updatePerson(id, data) {
+  return mediaAdminRequest({ url: '/persons/' + encodeURIComponent(id), method: 'put', data: data || {} })
+}
+
+/** DELETE /admin/persons/{id} —— 仍被引用时 400，msg 带 videoCount / albumCount */
+export function deletePerson(id) {
+  return mediaAdminRequest({ url: '/persons/' + encodeURIComponent(id), method: 'delete' })
+}

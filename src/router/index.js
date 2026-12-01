@@ -246,6 +246,12 @@ const routes = [
             name: 'V2AdminStudios',
             component: () => import('../views/media/v2/admin/StudiosAdminPage.vue'),
             meta: { title: '工作室管理' }
+          },
+          {
+            path: 'persons',
+            name: 'V2AdminPersons',
+            component: () => import('../views/media/v2/admin/PersonAdminPage.vue'),
+            meta: { title: '人物管理' }
           }
         ]
       }

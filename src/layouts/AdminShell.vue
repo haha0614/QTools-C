@@ -55,7 +55,7 @@ const isOwner = computed(() => String((state.user && state.user.role) || '').toL
 
 const NAV = [
   { to: '/v2/admin/library', label: '媒体库', icon: VideoPlay, ready: false },
-  { to: '/v2/admin/persons', label: '人物管理', icon: User, ready: false },
+  { to: '/v2/admin/persons', label: '人物管理', icon: User, ready: true },
   { to: '/v2/admin/studios', label: '工作室管理', icon: Collection, ready: true },
   { to: '/v2/admin/roots', label: '库根管理', icon: FolderOpened, ready: true },
   { to: '/v2/admin/review', label: '内容审核', icon: View, ready: false }
