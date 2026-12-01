@@ -104,6 +104,15 @@
                 >
                   续播 {{ durText(resumeAt) }} · 从头
                 </button>
+                <button
+                  v-if="queue.ids.length"
+                  class="act-btn queue-chip"
+                  type="button"
+                  title="打开播放队列"
+                  @click="openQueue"
+                >
+                  队列 {{ queueIndex + 1 }} / {{ queue.ids.length }}
+                </button>
                 <span class="action-spacer" />
                 <span v-if="canWrite" class="kbd-hint">可直接点右栏星级评分，或进入编辑改标签 / 备注</span>
                 <span v-else class="kbd-hint">站端只读：评分 / 标签 / 备注不可改</span>
@@ -292,6 +301,36 @@
                 </div>
               </template>
 
+              <!-- 队列 -->
+              <template v-else-if="tab === 'queue'">
+                <section class="panel-card queue-card">
+                  <header class="panel-head">
+                    <h4>播放队列</h4>
+                    <span class="panel-sub">{{ queue.ids.length ? queueIndex + 1 + ' / ' + queue.ids.length : '无队列' }}</span>
+                  </header>
+                  <div v-if="queueItems.length" ref="queueListRef" class="queue-list">
+                    <button
+                      v-for="q in queueItems"
+                      :key="q.id"
+                      class="queue-row"
+                      :class="{ 'is-active': q.active }"
+                      type="button"
+                      @click="jumpToQueue(q.id)"
+                    >
+                      <span class="q-no">{{ q.no }}</span>
+                      <span class="q-thumb" :style="q.poster ? { backgroundImage: 'url(' + api.videoThumbUrl(q.id, q.poster) + ')' } : {}" />
+                      <span class="q-main">
+                        <span class="q-title">{{ q.title }}</span>
+                        <span class="q-sub">{{ durText(q.dur) }}</span>
+                      </span>
+                      <span v-if="q.active" class="q-cur">播放中</span>
+                    </button>
+                  </div>
+                  <p v-else class="queue-empty">这条是直接打开的链接，没有播放队列；回视频库点开任意一条就会带上队列。</p>
+                  <p v-if="queueItems.length" class="queue-hint">队列来自视频库当前的筛选与排序；换条件后回列表再点开就会更新。</p>
+                </section>
+              </template>
+
               <!-- 标记 -->
               <template v-else-if="tab === 'markers'">
                 <div class="marker-tools">
@@ -399,7 +438,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
@@ -438,6 +477,7 @@ const loading = ref(true)
 const video = ref(null)
 const ratingLabels = ref({})
 const sideOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 1100)
+const queueListRef = ref(null)
 const tab = ref('detail')
 const fav = ref(false)
 const favBusy = ref(false)
@@ -467,6 +507,7 @@ const resumeAfterSwitch = ref(false)
 const resumeDismissed = ref(false)
 const saveId = ref('')
 const queue = ref({ ids: [], at: 0 })
+const indexById = ref({})
 let posTimer = 0
 
 function readQuality() {
@@ -546,6 +587,42 @@ function goQueue(delta) {
   router.replace('/v2/videos/' + encodeURIComponent(String(nextId)))
 }
 
+/* 队列面板：列表页只传了 id，标题/时长/封面在这里用索引补齐 */
+const queueItems = computed(() =>
+  queue.value.ids.map((id, i) => {
+    const v = indexById.value[id] || (video.value && String(video.value.id) === id ? video.value : null)
+    return {
+      id,
+      no: i + 1,
+      title: (v && v.title) || id,
+      dur: (v && v.dur) || 0,
+      poster: (v && v.poster) || '',
+      active: id === videoId.value
+    }
+  })
+)
+
+function jumpToQueue(id) {
+  if (!id || id === videoId.value) return
+  saveProgress()
+  router.replace('/v2/videos/' + encodeURIComponent(String(id)))
+}
+
+/** 队列 chip / 播完跳转后，把当前项滚到可见位置 */
+async function scrollQueueToActive() {
+  await nextTick()
+  const box = queueListRef.value
+  if (!box) return
+  const row = box.querySelector('.queue-row.is-active')
+  if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
+}
+
+async function openQueue() {
+  if (!sideOpen.value) sideOpen.value = true
+  tab.value = 'queue'
+  await scrollQueueToActive()
+}
+
 const canWrite = ref(false)
 const allTags = ref([])
 const editing = ref(false)
@@ -561,10 +638,15 @@ const newPlaylistName = ref('')
 
 const TABS = computed(() => [
   { key: 'detail', label: '详情' },
+  { key: 'queue', label: '队列', count: queue.value.ids.length || null },
   { key: 'markers', label: '标记', count: markers.value.length || null },
   { key: 'file', label: '文件' },
   { key: 'history', label: '历史' }
 ])
+
+watch(tab, (v) => {
+  if (v === 'queue') scrollQueueToActive()
+})
 
 async function loadMeta() {
   const v = video.value
@@ -623,9 +705,14 @@ async function load() {
     const labels = {}
     for (const r of (data && data.ratings) || []) if (r && r.value) labels[r.value] = r.label || r.value
     ratingLabels.value = labels
+    // 队列里只有 id：用索引补标题/时长/封面；索引只含可见分级，缺失的退回 id
+    const map = {}
+    for (const item of (data && data.videos) || []) if (item && item.id != null) map[String(item.id)] = item
+    indexById.value = map
     // 先直接取单条：索引只含可见分级的作品，直链的未列出视频也能打开
     try {
       video.value = await getVideo(videoId.value, { silent: true })
+      if (video.value) map[String(video.value.id)] = video.value
     } catch (e) {
       const list = (data && data.videos) || []
       video.value = list.find((v) => String(v.id) === videoId.value) || null
@@ -1546,6 +1633,60 @@ async function copyLink() {
   margin-bottom: var(--m-space-3);
   border-bottom: 1px solid var(--line);
 }
+
+/* 队列 tab */
+.queue-chip { color: var(--accent); }
+.queue-card { padding-bottom: var(--m-space-2); }
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: calc(100vh - 330px);
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--m-space-1));
+  padding: 0 var(--m-space-1);
+}
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: var(--m-space-2);
+  width: 100%;
+  padding: 4px var(--m-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--m-radius-sm);
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.queue-row:hover { background: var(--bg-2); }
+.queue-row.is-active { border-color: var(--accent); background: var(--bg-2); }
+.q-no {
+  flex: 0 0 22px;
+  width: 22px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+.q-thumb {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 28px;
+  border-radius: var(--m-radius-xs);
+  background: var(--bg-3) center / cover no-repeat;
+}
+.q-main { display: flex; min-width: 0; flex-direction: column; line-height: 1.35; }
+.q-title {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.q-sub { font-size: 11px; color: var(--fg-dim); }
+.q-cur { flex: 0 0 auto; margin-left: auto; font-size: 11px; color: var(--accent); }
+.queue-empty { margin: var(--m-space-3) 0; font-size: 12.5px; line-height: 1.6; color: var(--fg-dim); }
+.queue-hint { margin: var(--m-space-2) 0 0; font-size: 11px; line-height: 1.6; color: var(--fg-dim); }
 
 /* 文件 tab 操作 */
 .file-actions .act-btn + .act-btn { margin-top: 0; }
