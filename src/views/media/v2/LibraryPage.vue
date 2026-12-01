@@ -259,6 +259,12 @@ function applyRouteFilters() {
   addTo('tags', q.tag)
   addTo('persons', q.person)
   addTo('dirs', q.dir)
+  const sizes = q.size == null ? [] : Array.isArray(q.size) ? q.size : String(q.size).split(',')
+  for (const s of sizes) {
+    const v = String(s || '').trim()
+    if (v && SIZE_ITEMS.some((it) => it.value === v) && filters.sizes.indexOf(v) < 0) filters.sizes.push(v)
+  }
+  if (String(q.unsafe || '') === '1' && filters.avail.indexOf('unsafe') < 0) filters.avail.push('unsafe')
 }
 
 onMounted(() => {
@@ -285,6 +291,8 @@ const filters = reactive({
   ratings: [],
   durs: [],
   ress: [],
+  sizes: [],
+  avail: [],
   tags: []
 })
 
@@ -302,6 +310,12 @@ const RES_ITEMS = [
   { value: '720', label: '720p' },
   { value: 'low', label: '低于 720p / 未知' }
 ]
+/* 键与旧站 SIZE_BUCKETS 一致，保存筛选可互通 */
+const SIZE_ITEMS = [
+  { value: 'lt100m', label: '<100MB', max: 100 * 1024 * 1024 },
+  { value: '100m-1g', label: '100MB–1GB', max: 1024 * 1024 * 1024 },
+  { value: 'gt1g', label: '>1GB', max: Infinity }
+]
 
 function durBucket(dur) {
   if (dur == null || !isFinite(dur) || dur <= 0) return ''
@@ -318,6 +332,11 @@ function resBucket(w) {
   if (w >= 1920) return '1080'
   if (w >= 1280) return '720'
   return 'low'
+}
+function sizeBucket(bytes) {
+  const n = Number(bytes) || 0
+  for (const b of SIZE_ITEMS) if (n < b.max) return b.value
+  return 'gt1g'
 }
 
 /** 统计某字段取值出现次数，输出 [{value,label,count}]（count 降序） */
@@ -344,6 +363,13 @@ const secDurs = computed(() =>
 const secRess = computed(() =>
   RES_ITEMS.map((it) => ({ ...it, count: items.value.filter((v) => resBucket(v.w) === it.value).length })).filter((it) => it.count)
 )
+const secSizes = computed(() =>
+  SIZE_ITEMS.map((it) => ({ ...it, count: items.value.filter((v) => sizeBucket(v.size) === it.value).length })).filter((it) => it.count)
+)
+const secAvail = computed(() => {
+  const n = items.value.filter((v) => v.browserOk === false).length
+  return n ? [{ value: 'unsafe', label: '可能无法播放', count: n }] : []
+})
 const secTags = computed(() => tally(items.value, (v) => (v.tags || []).map((t) => (Array.isArray(t) ? t[1] : t))).slice(0, 40))
 
 const sections = computed(() => [
@@ -353,10 +379,12 @@ const sections = computed(() => [
   { key: 'ratings', title: '分级', items: secRatings.value },
   { key: 'durs', title: '时长', items: secDurs.value },
   { key: 'ress', title: '分辨率', items: secRess.value },
+  { key: 'sizes', title: '体积', items: secSizes.value },
+  { key: 'avail', title: '可播性', items: secAvail.value },
   { key: 'tags', title: '标签', items: secTags.value }
 ])
 
-const openMap = reactive({ dirs: true, persons: true, studios: false, ratings: false, durs: false, ress: false, tags: false })
+const openMap = reactive({ dirs: true, persons: true, studios: false, ratings: false, durs: false, ress: false, sizes: false, avail: false, tags: false })
 function toggleSection(key) {
   openMap[key] = !openMap[key]
 }
@@ -374,7 +402,6 @@ function clearAll() {
   for (const k of Object.keys(filters)) filters[k].splice(0)
   query.value = ''
 }
-
 /* ------------------------------------------------- 保存的筛选（v2） */
 const savedItems = ref([])
 const savedLoading = ref(false)
@@ -384,9 +411,10 @@ const savedErr = ref('')
 function currentParams() {
   const out = {}
   if (query.value.trim()) out.q = query.value.trim()
-  for (const k of ['dirs', 'persons', 'studios', 'ratings', 'durs', 'ress', 'tags']) {
+  for (const k of ['dirs', 'persons', 'studios', 'ratings', 'durs', 'ress', 'sizes', 'tags']) {
     if (filters[k].length) out[k] = filters[k].slice()
   }
+  if (filters.avail.indexOf('unsafe') >= 0) out.unsafe = true
   if (sort.value && sort.value !== 'added') out.sort = sort.value
   return out
 }
@@ -395,15 +423,17 @@ function currentParams() {
 const suggestSavedName = computed(() => {
   const parts = []
   if (query.value.trim()) parts.push(query.value.trim())
-  for (const k of ['dirs', 'persons', 'studios', 'ratings', 'durs', 'ress', 'tags']) {
+  for (const k of ['dirs', 'persons', 'studios', 'ratings', 'durs', 'ress', 'sizes', 'tags']) {
     if (!filters[k].length) continue
     const v = filters[k][0]
     if (k === 'durs') parts.push((DUR_ITEMS.find((d) => d.value === v) || {}).label || v)
     else if (k === 'ress') parts.push((RES_ITEMS.find((d) => d.value === v) || {}).label || v)
+    else if (k === 'sizes') parts.push((SIZE_ITEMS.find((d) => d.value === v) || {}).label || v)
     else if (k === 'ratings') parts.push(ratingLabels.value[v] || v)
     else parts.push(v)
     if (parts.length >= 3) break
   }
+  if (filters.avail.indexOf('unsafe') >= 0) parts.push('可能无法播放')
   return parts.length ? parts.join(' · ') : '全部作品'
 })
 
@@ -426,19 +456,21 @@ function loadSavedFilters() {
 function applySavedFilter(item) {
   const p = (item && item.params) || {}
   clearAll()
-  const known = { dirs: true, persons: true, studios: true, ratings: true, durs: true, ress: true, tags: true }
+  const known = { dirs: true, persons: true, studios: true, ratings: true, durs: true, ress: true, sizes: true, tags: true }
   for (const k of Object.keys(known)) {
     const arr = Array.isArray(p[k]) ? p[k].map(String) : []
     if (!arr.length) continue
     if (k === 'durs') filters[k].push(...arr.filter((v) => DUR_ITEMS.some((d) => d.value === v)))
     else if (k === 'ress') filters[k].push(...arr.filter((v) => RES_ITEMS.some((d) => d.value === v)))
+    else if (k === 'sizes') filters[k].push(...arr.filter((v) => SIZE_ITEMS.some((d) => d.value === v)))
     else if (k === 'ratings') filters[k].push(...arr.filter((v) => !ratingLabels.value || ratingLabels.value[v]))
     else filters[k].push(...arr)
   }
+  if (p.unsafe) filters.avail.push('unsafe')
   query.value = String(p.q || '')
   if (p.sort && SORTS.some((x) => x.value === p.sort)) sort.value = p.sort
   page.value = 1
-  const legacy = ['cats', 'sizes', 'unsafe', 'facets'].some((k) => p[k] != null && (Array.isArray(p[k]) ? p[k].length : true))
+  const legacy = ['cats', 'facets'].some((k) => p[k] != null && (Array.isArray(p[k]) ? p[k].length : true))
   ElMessage.success(legacy ? '已应用（旧版的部分条件 v2 暂不支持）' : '已应用筛选「' + (item.name || '') + '」')
 }
 
@@ -463,10 +495,12 @@ async function removeSavedFilter(item) {
   }
 }
 
-const SECTION_TITLES = { dirs: '目录', persons: '人物', studios: '工作室', ratings: '分级', durs: '时长', ress: '分辨率', tags: '标签' }
+const SECTION_TITLES = { dirs: '目录', persons: '人物', studios: '工作室', ratings: '分级', durs: '时长', ress: '分辨率', sizes: '体积', avail: '可播性', tags: '标签' }
 function labelOfValue(key, value) {
   if (key === 'durs') return (DUR_ITEMS.find((d) => d.value === value) || {}).label || value
   if (key === 'ress') return (RES_ITEMS.find((d) => d.value === value) || {}).label || value
+  if (key === 'sizes') return (SIZE_ITEMS.find((d) => d.value === value) || {}).label || value
+  if (key === 'avail') return value === 'unsafe' ? '可能无法播放' : value
   if (key === 'ratings') return ratingLabels.value[value] || value
   return value
 }
@@ -526,6 +560,8 @@ const filtered = computed(() => {
     if (!pass(filters.ratings, v.contentRating || 'general')) return false
     if (!pass(filters.durs, durBucket(v.dur))) return false
     if (!pass(filters.ress, resBucket(v.w))) return false
+    if (!pass(filters.sizes, sizeBucket(v.size))) return false
+    if (filters.avail.indexOf('unsafe') >= 0 && v.browserOk !== false) return false
     if (filters.persons.length) {
       const own = (v.persons || []).map((p) => (p && p.name) || p)
       if (!own.some((n) => filters.persons.indexOf(n) >= 0)) return false
