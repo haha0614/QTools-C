@@ -222,6 +222,12 @@ const routes = [
         name: 'V2Person',
         component: () => import('../views/media/v2/PersonDetailPage.vue'),
         meta: { title: '人物详情' }
+      },
+      {
+        path: 'me',
+        name: 'V2Me',
+        component: () => import('../views/media/v2/MePage.vue'),
+        meta: { title: '我的' }
       }
     ]
   },

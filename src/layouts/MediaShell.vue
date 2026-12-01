@@ -48,7 +48,7 @@
           <el-icon :size="17"><Setting /></el-icon>
         </a>
         <RouterLink v-if="!state.user" class="ms-login" to="/login">登录</RouterLink>
-        <span v-else class="ms-user" :title="userName">{{ userName }}</span>
+        <RouterLink v-else class="ms-user" to="/v2/me" :title="userName + ' · 我的'">{{ userName }}</RouterLink>
       </div>
     </header>
 
@@ -214,6 +214,7 @@ const userName = computed(() => {
 
 .ms-user {
   max-width: 110px;
+  text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -221,6 +222,8 @@ const userName = computed(() => {
   color: var(--qt-text-secondary);
   padding-right: var(--m-space-2);
 }
+
+.ms-user:hover { color: var(--qt-primary); }
 
 .ms-main {
   flex: 1 1 auto;
