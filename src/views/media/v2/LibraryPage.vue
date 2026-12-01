@@ -693,6 +693,15 @@ function restoreScroll() {
 
 function openVideo(id) {
   saveScroll()
+  // 把当前这批（筛选 + 排序后的）顺序交给详情页：上一条/下一条、播完连播都按这个队列走。
+  // 用 sessionStorage 而不是 query：队列可能几百个 id，放 URL 会被长度和刷新体验拖累。
+  try {
+    const ids = sorted.value.map((v) => String(v.id))
+    const at = ids.indexOf(String(id))
+    sessionStorage.setItem('v2.queue', JSON.stringify({ ids, at: at < 0 ? 0 : at, ts: Date.now() }))
+  } catch (e) {
+    /* 隐私模式等写不进去时退化为「无队列」，不影响打开 */
+  }
   router.push('/v2/videos/' + encodeURIComponent(String(id)))
 }
 function openPerson(id) {

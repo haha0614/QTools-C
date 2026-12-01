@@ -59,6 +59,8 @@
                     :features="features"
                     :cover="coverUrl"
                     :nav="false"
+                    @loadedmetadata="onPlayerMeta"
+                    @ended="onEnded"
                   />
                 </div>
               </div>
@@ -85,6 +87,22 @@
                   @click="toggleEdit"
                 >
                   {{ editing ? '结束编辑' : '编辑信息' }}
+                </button>
+                <span class="action-sep" />
+                <button class="act-btn" type="button" :disabled="!hasPrev" title="播放队列上一条" @click="goQueue(-1)">
+                  ‹ 上一条
+                </button>
+                <button class="act-btn" type="button" :disabled="!hasNext" title="播放队列下一条" @click="goQueue(1)">
+                  下一条 ›
+                </button>
+                <button
+                  v-if="resumeAt > 1 && !resumeDismissed"
+                  class="act-btn resume-chip"
+                  type="button"
+                  title="从上次看到的位置继续；点右侧「从头」清除续播点"
+                  @click="restartFromHead"
+                >
+                  续播 {{ durText(resumeAt) }} · 从头
                 </button>
                 <span class="action-spacer" />
                 <span v-if="canWrite" class="kbd-hint">可直接点右栏星级评分，或进入编辑改标签 / 备注</span>
@@ -381,7 +399,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
@@ -429,6 +447,105 @@ const metaTagIds = ref([])
 const markers = ref([])
 const synopsis = ref('')
 const playerRef = ref(null)
+
+/* ------------------------------------------------------------
+   续播 / 队列 / 画质
+   口径与旧站保持一致，键名直接复用，切换 /v2 与 /media 进度互通：
+     localStorage['ms.pos.<videoId>'] = 秒（整数）
+     localStorage['ms.q']             = 画质档 orig/720/480/360
+   ------------------------------------------------------------ */
+const POS_PREFIX = 'ms.pos.'
+const QUALITY_KEY = 'ms.q'
+const RECENT_KEY = 'ms.recent'
+const QUALITY_VALUES = ['orig', '720', '480', '360']
+const QUALITY_LABELS = { orig: '原画', 720: '720p', 480: '480p', 360: '360p' }
+
+const quality = ref(readQuality())
+const resumeAt = ref(0)
+const switchAt = ref(0)
+const resumeAfterSwitch = ref(false)
+const resumeDismissed = ref(false)
+const saveId = ref('')
+const queue = ref({ ids: [], at: 0 })
+let posTimer = 0
+
+function readQuality() {
+  try {
+    const q = localStorage.getItem(QUALITY_KEY)
+    return QUALITY_VALUES.includes(q) ? q : 'orig'
+  } catch (e) {
+    return 'orig'
+  }
+}
+
+function readPos(id) {
+  try {
+    const n = parseFloat(localStorage.getItem(POS_PREFIX + id))
+    return isFinite(n) && n > 1 ? n : 0
+  } catch (e) {
+    return 0
+  }
+}
+
+function writePos(sec) {
+  const id = saveId.value
+  if (!id) return
+  try {
+    localStorage.setItem(POS_PREFIX + id, String(Math.max(0, Math.round(sec))))
+  } catch (e) {
+    /* 隐私模式等写不进去时静默 */
+  }
+}
+
+function clearPos(id) {
+  try {
+    localStorage.removeItem(POS_PREFIX + (id || saveId.value))
+  } catch (e) {
+    /* 同上 */
+  }
+}
+
+/** 最近观看（旧站 localStorage 兜底格式：[{id,t,pos,dur}]，最多 50 条） */
+function pushRecent(pos, dur) {
+  const id = saveId.value
+  if (!id) return
+  try {
+    const raw = localStorage.getItem(RECENT_KEY)
+    const list = Array.isArray(JSON.parse(raw || '[]')) ? JSON.parse(raw || '[]') : []
+    const next = list.filter((r) => r && String(r.id) !== id)
+    next.unshift({ id, t: Date.now(), pos: Math.round(pos * 10) / 10, dur: Math.round((dur || 0) * 10) / 10 })
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, 50)))
+  } catch (e) {
+    /* 忽略损坏的本地数据 */
+  }
+}
+
+function loadQueue() {
+  try {
+    const raw = sessionStorage.getItem('v2.queue')
+    const q = JSON.parse(raw || 'null')
+    if (q && Array.isArray(q.ids) && q.ids.length) {
+      queue.value = { ids: q.ids.map(String), at: Math.max(0, Number(q.at) || 0) }
+      return
+    }
+  } catch (e) {
+    /* 忽略 */
+  }
+  queue.value = { ids: [], at: 0 }
+}
+
+const queueIndex = computed(() => queue.value.ids.indexOf(videoId.value))
+const hasPrev = computed(() => queueIndex.value > 0)
+const hasNext = computed(() => queueIndex.value >= 0 && queueIndex.value < queue.value.ids.length - 1)
+
+function goQueue(delta) {
+  const i = queueIndex.value
+  const nextId = i >= 0 ? queue.value.ids[i + delta] : null
+  if (!nextId) return
+  saveProgress()
+  router.replace('/v2/videos/' + encodeURIComponent(String(nextId)))
+}
+
 const canWrite = ref(false)
 const allTags = ref([])
 const editing = ref(false)
@@ -497,6 +614,10 @@ async function load() {
   editing.value = false
   editTagIds.value = []
   editSynopsis.value = ''
+  switchAt.value = 0
+  resumeAfterSwitch.value = false
+  resumeDismissed.value = false
+  resumeAt.value = 0
   try {
     const data = await getIndex({ silent: false })
     const labels = {}
@@ -514,6 +635,8 @@ async function load() {
   } finally {
     loading.value = false
   }
+  resumeAt.value = video.value ? readPos(videoId.value) : 0
+  saveId.value = video.value ? String(video.value.id) : ''
   await loadMeta()
 }
 
@@ -735,20 +858,41 @@ function seekTo(pos) {
   if (p && typeof p.seek === 'function') p.seek(Number(pos) || 0)
 }
 
-onMounted(load)
-watch(videoId, load)
+onMounted(() => {
+  loadQueue()
+  load()
+  posTimer = window.setInterval(saveProgress, 5000)
+  window.addEventListener('beforeunload', saveProgress)
+})
+watch(videoId, () => {
+  saveProgress()
+  load()
+})
+onBeforeUnmount(() => {
+  saveProgress()
+  window.clearInterval(posTimer)
+  window.removeEventListener('beforeunload', saveProgress)
+})
 
 /* ------------------------------------------------------------ 播放器 */
+// 续播 / 换档共用一个起点：换档时把当前进度记在 switchAt，重新挂源后从这个点继续。
+const startAt = computed(() => switchAt.value || resumeAt.value || 0)
+
 const plan = computed(() => {
   const v = video.value
   if (!v) return null
-  return mediaPlayPlan(v, { api, quality: 'orig', startSec: 0 })
+  return mediaPlayPlan(v, { api, quality: quality.value, startSec: startAt.value })
 })
 
 const caps = computed(() => {
   const v = video.value
   if (!v) return {}
-  return mediaCapabilities(v, { api, quality: 'orig', selectQuality: () => {}, markers: [] })
+  return mediaCapabilities(v, {
+    api,
+    quality: quality.value,
+    selectQuality: changeQuality,
+    markers: markers.value.map((m) => ({ pos: m.pos, endPos: m.endPos, label: m.label }))
+  })
 })
 
 const source = computed(() => {
@@ -757,12 +901,84 @@ const source = computed(() => {
   if (!v || !p) return null
   if (p.kind === 'stream') {
     return mediaStreamSource(
-      (t) => mediaPlayPlan(v, { api, quality: 'orig', startSec: t }).url,
+      (t) => mediaPlayPlan(v, { api, quality: quality.value, startSec: t }).url,
       { startAt: p.startAt, duration: Number(v.dur) || 0, capabilities: caps.value }
     )
   }
   return fileSource(p.url, { capabilities: caps.value })
 })
+
+/** file 源（原画）没法在 URL 里带起点：元数据就绪后 seek 到续播 / 换档位置。 */
+function onPlayerMeta() {
+  const pl = playerRef.value && playerRef.value.player
+  if (!pl) return
+  const p = plan.value
+  const from = Number(startAt.value) || 0
+  if (p && p.kind === 'file' && from > 1 && typeof pl.seek === 'function') {
+    pl.seek(from)
+    writePos(from)
+  }
+  if (resumeAfterSwitch.value) {
+    resumeAfterSwitch.value = false
+    try {
+      pl.play()
+    } catch (e) {
+      /* 自动播放可能被浏览器拦，保持暂停即可 */
+    }
+  }
+}
+
+function onEnded() {
+  const v = video.value
+  if (v) {
+    clearPos(String(v.id))
+    pushRecent(0, Number(v.dur) || 0)
+  }
+  if (hasNext.value) goQueue(1)
+}
+
+/** 每 5 秒 / 离开页面时落一次本地续播点（旧站同口径，跨 /v2 与 /media 互通）。 */
+function saveProgress() {
+  const v = video.value
+  const pl = playerRef.value && playerRef.value.player
+  if (!v || !pl || !pl.state) return
+  const id = String(v.id)
+  const t = Number(pl.state.currentTime) || 0
+  const dur = Number(pl.state.duration) || Number(v.dur) || 0
+  if (t <= 1) return
+  if (dur && dur - t <= 15) {
+    clearPos(id)
+    pushRecent(0, dur)
+    return
+  }
+  writePos(t)
+  pushRecent(t, dur)
+}
+
+/** 切画质：记住当前位置 → 换档 → 新源就绪后跳回去并继续播。 */
+function changeQuality(q) {
+  if (!QUALITY_VALUES.includes(q) || q === quality.value) return
+  const pl = playerRef.value && playerRef.value.player
+  const t = Number(pl && pl.state && pl.state.currentTime) || 0
+  switchAt.value = t > 1 ? t : 0
+  resumeAfterSwitch.value = t > 1
+  quality.value = q
+  try {
+    localStorage.setItem(QUALITY_KEY, q)
+  } catch (e) {
+    /* 忽略 */
+  }
+}
+
+/** 续播 chip 的「从头播放」 */
+function restartFromHead() {
+  resumeDismissed.value = true
+  resumeAt.value = 0
+  switchAt.value = 0
+  const pl = playerRef.value && playerRef.value.player
+  if (pl && typeof pl.seek === 'function') pl.seek(0)
+  writePos(0)
+}
 
 const coverUrl = computed(() => (video.value && video.value.contentHash ? api.thumbUrl(video.value.contentHash) : ''))
 
@@ -990,6 +1206,13 @@ async function copyLink() {
 .act-btn:disabled { color: var(--fg-dim); opacity: 0.55; cursor: not-allowed; }
 .act-btn.is-on { border-color: var(--warn); color: var(--warn); }
 .action-spacer { flex: 1 1 auto; }
+.action-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--m-space-1);
+  background: var(--line);
+}
+.resume-chip { border-color: var(--line-2); color: var(--accent); }
 .kbd-hint { font-size: 11.5px; color: var(--fg-dim); }
 
 /* 右侧面板 */

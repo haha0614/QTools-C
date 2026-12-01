@@ -54,6 +54,8 @@ export function usePlayerCore(videoRef, getSource) {
     const fixed = Number(src && src.duration) || 0
     // 索引里有总时长就用它：转码流只出"剩余段"，光看 v.duration 会越播越短
     state.duration = fixed > 0 ? fixed : offsetOf() + (Number.isFinite(v.duration) ? v.duration : 0)
+    // 元数据到手先对齐内容时间：续播/换档时流从 offset 秒开，暂停状态下也要显示正确进度
+    state.currentTime = offsetOf() + v.currentTime
   }
   function onPlay() { state.playing = true; state.error = ''; state.hint = ''; state.waiting = false }
   function onPause() { state.playing = false }
