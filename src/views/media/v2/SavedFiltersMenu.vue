@@ -141,7 +141,7 @@ function apply(it) {
   width: 30px;
   height: 30px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: transparent;
   color: var(--fg-dim);
   cursor: pointer;
@@ -167,7 +167,7 @@ function apply(it) {
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
-  border-radius: 7px;
+  border-radius: var(--m-radius-sm);
   background: var(--accent-btn);
   color: var(--accent-on);
   font-size: 9px;
@@ -180,19 +180,19 @@ function apply(it) {
   left: 0;
   z-index: 30;
   width: 288px;
-  padding: 10px 12px 12px;
+  padding: var(--m-space-3) var(--m-space-3) var(--m-space-3);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 .sfm-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-bottom: 8px;
+  gap: var(--m-space-2);
+  padding-bottom: var(--m-space-2);
   border-bottom: 1px solid var(--line);
-  margin-bottom: 8px;
+  margin-bottom: var(--m-space-2);
 }
 .sfm-title {
   font-size: 12px;
@@ -204,9 +204,9 @@ function apply(it) {
   margin-left: auto;
 }
 .sfm-mini {
-  padding: 4px 9px;
+  padding: var(--m-space-1) var(--m-space-2);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--m-radius-sm);
   background: var(--bg-3);
   color: var(--fg-dim);
   font-size: 12px;
@@ -230,16 +230,16 @@ function apply(it) {
 .sfm-form {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-bottom: 8px;
+  gap: var(--m-space-2);
+  padding-bottom: var(--m-space-2);
 }
 .sfm-input {
   flex: 1;
   min-width: 0;
-  padding: 5px 8px;
+  padding: var(--m-space-1) var(--m-space-2);
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--m-radius-sm);
   color: var(--fg);
   font-size: 12.5px;
   outline: none;
@@ -249,7 +249,7 @@ function apply(it) {
 }
 .sfm-note {
   margin: 0;
-  padding: 2px 2px 6px;
+  padding: 2px 2px var(--m-space-2);
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--fg-dim);
@@ -268,7 +268,7 @@ function apply(it) {
 .sfm-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   padding: 2px 0;
 }
 .sfm-apply {
@@ -276,10 +276,10 @@ function apply(it) {
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: var(--m-space-2);
+  padding: var(--m-space-2) var(--m-space-2);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--m-radius-sm);
   background: var(--bg);
   color: var(--fg);
   font-size: 12.5px;
@@ -308,7 +308,7 @@ function apply(it) {
   height: 24px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--m-radius-sm);
   background: transparent;
   color: var(--fg-dim);
   font-size: 15px;

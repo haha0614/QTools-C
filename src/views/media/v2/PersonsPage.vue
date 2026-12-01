@@ -446,7 +446,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
-@use '@/views/media/mediaTheme.scss' with ($global: false);
 
 .persons-page {
   height: 100%;
@@ -465,7 +464,7 @@ onBeforeUnmount(() => {
   border-right: 1px solid var(--line);
   background: var(--bg-2);
   overflow-y: auto;
-  padding: 10px 0 18px;
+  padding: var(--m-space-3) 0 var(--m-space-4);
 }
 .ps-side.is-closed {
   display: none;
@@ -474,7 +473,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 16px 10px;
+  padding: var(--m-space-1) var(--m-space-4) var(--m-space-3);
 }
 .side-title {
   font-size: 13px;
@@ -500,9 +499,9 @@ onBeforeUnmount(() => {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--m-space-2);
   height: 38px;
-  padding: 0 16px;
+  padding: 0 var(--m-space-4);
   border: 0;
   background: none;
   color: var(--fg);
@@ -516,8 +515,8 @@ onBeforeUnmount(() => {
 .side-badge {
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
+  padding: 0 var(--m-space-1);
+  border-radius: var(--m-radius-sm);
   background: var(--accent);
   color: var(--accent-on);
   font-size: 11px;
@@ -531,15 +530,15 @@ onBeforeUnmount(() => {
   transform: rotate(90deg);
 }
 .side-sec-body {
-  padding: 2px 8px 8px;
+  padding: 2px var(--m-space-2) var(--m-space-2);
 }
 .side-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--m-space-2);
   height: 30px;
-  padding: 0 8px;
-  border-radius: 6px;
+  padding: 0 var(--m-space-2);
+  border-radius: var(--m-radius-sm);
   cursor: pointer;
   color: var(--fg);
   font-size: 12.5px;
@@ -561,7 +560,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .side-hint {
-  margin: 12px 16px 0;
+  margin: var(--m-space-3) var(--m-space-4) 0;
   color: var(--fg-dim);
   font-size: 11.5px;
   line-height: 1.6;
@@ -572,7 +571,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 0 18px 28px;
+  padding: 0 var(--m-space-4) var(--m-space-6);
 }
 .ps-toolbar {
   position: sticky;
@@ -580,7 +579,7 @@ onBeforeUnmount(() => {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--m-space-3);
   height: 52px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
@@ -589,7 +588,7 @@ onBeforeUnmount(() => {
   width: 30px;
   height: 30px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
@@ -600,12 +599,12 @@ onBeforeUnmount(() => {
 .tb-search {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   width: 260px;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--m-space-2);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   color: var(--fg-dim);
 }
@@ -637,11 +636,11 @@ onBeforeUnmount(() => {
 .tb-select {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--m-space-2);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   color: var(--fg-dim);
   font-size: 12.5px;
@@ -660,7 +659,7 @@ onBeforeUnmount(() => {
 .tb-zoom {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   color: var(--fg-dim);
 }
 .tb-zoom input {
@@ -671,17 +670,17 @@ onBeforeUnmount(() => {
 .ps-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 0 4px;
+  gap: var(--m-space-2);
+  padding: var(--m-space-3) 0 var(--m-space-1);
 }
 .ps-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--m-space-3);
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: var(--m-radius-md);
   background: var(--bg-2);
   color: var(--fg);
   font-size: 12px;
@@ -695,17 +694,17 @@ onBeforeUnmount(() => {
 }
 
 .ps-state {
-  padding: 80px 0;
+  padding: var(--m-space-8) 0;
   text-align: center;
   color: var(--fg-dim);
   font-size: 13px;
 }
 .state-retry {
-  margin-top: 12px;
+  margin-top: var(--m-space-3);
   height: 30px;
-  padding: 0 14px;
+  padding: 0 var(--m-space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
@@ -714,8 +713,8 @@ onBeforeUnmount(() => {
 .ps-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--pcmin, 144px), 1fr));
-  gap: 14px;
-  padding: 12px 0 4px;
+  gap: var(--m-space-3);
+  padding: var(--m-space-3) 0 var(--m-space-1);
 }
 
 .person-card {
@@ -724,7 +723,7 @@ onBeforeUnmount(() => {
   gap: 0;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--m-radius-md);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
@@ -763,7 +762,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 10px 12px 12px;
+  padding: var(--m-space-3) var(--m-space-3) var(--m-space-3);
   min-height: 66px;
 }
 .pc-name {
@@ -789,15 +788,15 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 18px 0 6px;
+  gap: var(--m-space-1);
+  padding: var(--m-space-4) 0 var(--m-space-2);
 }
 .pg-btn,
 .pg-num {
   min-width: 28px;
   height: 28px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   color: var(--fg);
   font-size: 12px;
@@ -812,11 +811,11 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 .pg-gap {
-  padding: 0 4px;
+  padding: 0 var(--m-space-1);
   color: var(--fg-dim);
 }
 .pg-total {
-  margin-left: 8px;
+  margin-left: var(--m-space-2);
   color: var(--fg-dim);
   font-size: 12px;
 }
@@ -825,7 +824,7 @@ onBeforeUnmount(() => {
   .ps-side {
     position: fixed;
     left: 0;
-    top: 50px;
+    top: var(--m-layout-head);
     bottom: 0;
     z-index: 20;
     transform: translateX(-100%);
@@ -837,7 +836,7 @@ onBeforeUnmount(() => {
   .ps-toolbar {
     flex-wrap: wrap;
     height: auto;
-    padding: 8px 0;
+    padding: var(--m-space-2) 0;
   }
   .tb-search {
     width: 100%;

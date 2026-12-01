@@ -134,7 +134,6 @@ watch(albumId, load)
 </script>
 
 <style scoped lang="scss">
-@use '@/views/media/mediaTheme.scss' with ($global: false);
 
 .album-page {
   height: 100%;
@@ -143,15 +142,15 @@ watch(albumId, load)
   color: var(--fg);
 }
 .ap-wrap {
-  max-width: 1560px;
+  max-width: var(--m-layout-max);
   margin: 0 auto;
-  padding: 14px 22px 40px;
+  padding: var(--m-space-3) var(--m-space-5) var(--m-space-7);
 }
 .ap-top { display: flex; align-items: center; min-height: 30px; }
 .ap-back {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--m-space-1);
   color: var(--accent);
   font-size: 12.5px;
   text-decoration: none;
@@ -162,46 +161,46 @@ watch(albumId, load)
 
 .ap-head {
   display: flex;
-  gap: 18px;
-  margin: 16px 0 6px;
-  padding-bottom: 16px;
+  gap: var(--m-space-4);
+  margin: var(--m-space-4) 0 var(--m-space-2);
+  padding-bottom: var(--m-space-4);
   border-bottom: 1px solid var(--line);
 }
 .ap-cover {
   flex: 0 0 132px;
   width: 132px;
   aspect-ratio: 4 / 5;
-  border-radius: 10px;
+  border-radius: var(--m-radius-sm);
   overflow: hidden;
   background: var(--bg-2);
 }
 .ap-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ap-info { min-width: 0; }
-.ap-title { margin: 2px 0 6px; font-size: 22px; line-height: 1.3; }
-.ap-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; font-size: 12.5px; color: var(--fg-dim); }
+.ap-title { margin: 2px 0 var(--m-space-2); font-size: 22px; line-height: 1.3; }
+.ap-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--m-space-1); margin: 0; font-size: 12.5px; color: var(--fg-dim); }
 .ap-dot { color: var(--line-2); }
-.ap-dir { margin: 6px 0 0; font-size: 11.5px; color: var(--fg-dim); word-break: break-all; }
-.ap-persons { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 0; }
+.ap-dir { margin: var(--m-space-2) 0 0; font-size: 11.5px; color: var(--fg-dim); word-break: break-all; }
+.ap-persons { display: flex; flex-wrap: wrap; gap: var(--m-space-1); margin: var(--m-space-2) 0 0; }
 .ap-pchip {
-  padding: 1px 7px;
+  padding: 1px var(--m-space-2);
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--m-radius-pill);
   font-size: 11.5px;
   color: var(--fg);
 }
-.ap-note { margin: 8px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--fg); white-space: pre-wrap; }
+.ap-note { margin: var(--m-space-2) 0 0; font-size: 12.5px; line-height: 1.7; color: var(--fg); white-space: pre-wrap; }
 
 .ap-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
-  padding-top: 14px;
+  gap: var(--m-space-2);
+  padding-top: var(--m-space-3);
 }
 .ap-cell {
   position: relative;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   aspect-ratio: 1 / 1;
   overflow: hidden;
@@ -213,17 +212,17 @@ watch(albumId, load)
   position: absolute;
   left: 6px;
   top: 6px;
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 1px var(--m-space-1);
+  border-radius: var(--m-radius-xs);
   background: rgba(10, 12, 16, 0.7);
   color: #fff;
   font-size: 10.5px;
 }
-.ap-state { margin: 60px auto; max-width: 420px; text-align: center; font-size: 13px; color: var(--fg-dim); }
+.ap-state { margin: var(--m-space-8) auto; max-width: 420px; text-align: center; font-size: 13px; color: var(--fg-dim); }
 .ap-state-link { color: var(--accent); }
 
 @media (max-width: 719px) {
-  .ap-head { gap: 12px; }
+  .ap-head { gap: var(--m-space-3); }
   .ap-cover { flex-basis: 96px; width: 96px; }
   .ap-title { font-size: 17px; }
   .ap-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }

@@ -5,7 +5,7 @@
   说明：这只是原型外壳，不影响现有 /media 的 AppShell 路由。
 -->
 <template>
-  <div class="media-shell">
+  <div class="media-shell" :class="{ 'is-light': !isDark }">
     <header class="ms-head">
       <RouterLink class="ms-brand" to="/" :title="BRAND.name + ' · 返回首页'">
         <BrandMark :size="22" />
@@ -106,9 +106,9 @@ const userName = computed(() => {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 22px;
-  height: 50px;
-  padding: 0 16px;  /* 左右留白比内容区小，导航更贴边 */
+  gap: var(--m-space-5);
+  height: var(--m-layout-head);
+  padding: 0 var(--m-space-4);  /* 左右留白比内容区小，导航更贴边 */
   background: var(--qt-bg-card);
   border-bottom: 1px solid var(--qt-border);
   position: relative;
@@ -118,7 +118,7 @@ const userName = computed(() => {
 .ms-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--m-space-2);
   color: var(--qt-text-primary);
   text-decoration: none;
   flex: 0 0 auto;
@@ -146,9 +146,9 @@ const userName = computed(() => {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   height: 100%;
-  padding: 0 12px;
+  padding: 0 var(--m-space-3);
   font-size: 13px;
   color: var(--qt-text-secondary);
   text-decoration: none;
@@ -163,7 +163,7 @@ const userName = computed(() => {
   right: 10px;
   bottom: 0;
   height: 2px;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--m-radius-xs) var(--m-radius-xs) 0 0;
   background: var(--qt-primary);
 }
 
@@ -171,7 +171,7 @@ const userName = computed(() => {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--m-space-2);
   flex: 0 0 auto;
 }
 
@@ -179,9 +179,9 @@ const userName = computed(() => {
   font-size: 12px;
   color: var(--qt-text-tertiary);
   text-decoration: none;
-  padding: 4px 8px;
+  padding: var(--m-space-1) var(--m-space-2);
   border: 1px solid var(--qt-border);
-  border-radius: var(--qt-radius-pill);
+  border-radius: var(--m-radius-pill);
 }
 .ms-legacy:hover { color: var(--qt-primary); border-color: var(--qt-primary); }
 
@@ -192,7 +192,7 @@ const userName = computed(() => {
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: var(--qt-radius-sm);
+  border-radius: var(--m-radius-sm);
   background: transparent;
   color: var(--qt-text-secondary);
   cursor: pointer;
@@ -204,7 +204,7 @@ const userName = computed(() => {
   font-size: 13px;
   color: var(--qt-primary);
   text-decoration: none;
-  padding: 0 8px;
+  padding: 0 var(--m-space-2);
 }
 .ms-login:hover { text-decoration: underline; }
 
@@ -215,7 +215,7 @@ const userName = computed(() => {
   white-space: nowrap;
   font-size: 13px;
   color: var(--qt-text-secondary);
-  padding-right: 6px;
+  padding-right: var(--m-space-2);
 }
 
 .ms-main {
@@ -227,11 +227,11 @@ const userName = computed(() => {
 }
 
 @media (max-width: 720px) {
-  .ms-head { gap: 10px; padding: 0 10px; }
+  .ms-head { gap: var(--m-space-3); padding: 0 var(--m-space-3); }
   .ms-brand-name,
   .ms-legacy,
   .ms-nav-item span { display: none; }
-  .ms-nav-item { padding: 0 10px; }
+  .ms-nav-item { padding: 0 var(--m-space-3); }
   .ms-nav-item.is-active::after { left: 6px; right: 6px; }
 }
 </style>

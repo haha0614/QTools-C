@@ -422,14 +422,13 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="scss">
-@use '@/views/media/mediaTheme.scss' with ($global: false);
 
 .person-detail {
   width: 100%;
   height: 100%;
   overflow-y: auto;
-  padding: 0 18px 32px;
-  max-width: 1560px;
+  padding: 0 var(--m-space-4) var(--m-space-6);
+  max-width: var(--m-layout-max);
   margin: 0 auto;
   box-sizing: border-box;
 }
@@ -437,17 +436,17 @@ onMounted(async () => {
 .pd-topbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 0 10px;
+  gap: var(--m-space-2);
+  padding: var(--m-space-3) 0 var(--m-space-3);
   font-size: 12.5px;
 }
 .back-link {
   display: inline-flex;
   align-items: center;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--m-space-3);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--m-radius-md);
   color: var(--fg);
   text-decoration: none;
   background: var(--bg-2);
@@ -470,9 +469,9 @@ onMounted(async () => {
 }
 .top-btn {
   height: 28px;
-  padding: 0 12px;
+  padding: 0 var(--m-space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-2);
   color: var(--fg);
   font-size: 12px;
@@ -484,21 +483,21 @@ onMounted(async () => {
 
 .section-card {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--m-radius-md);
   background: var(--bg-2);
-  padding: 14px 16px;
+  padding: var(--m-space-3) var(--m-space-4);
 }
 .pd-head {
   display: flex;
-  gap: 16px;
+  gap: var(--m-space-4);
   align-items: flex-start;
-  margin-bottom: 12px;
+  margin-bottom: var(--m-space-3);
 }
 .pd-avatar {
   width: 88px;
   height: 88px;
   flex: 0 0 88px;
-  border-radius: 10px;
+  border-radius: var(--m-radius-sm);
   overflow: hidden;
   background: var(--bg-3);
   border: 1px solid var(--line);
@@ -516,8 +515,8 @@ onMounted(async () => {
   bottom: 4px;
   height: 20px;
   min-width: 20px;
-  padding: 0 6px;
-  border-radius: 10px;
+  padding: 0 var(--m-space-2);
+  border-radius: var(--m-radius-sm);
   background: rgba(10, 12, 16, 0.72);
   color: #fff;
   font-size: 11px;
@@ -553,20 +552,20 @@ onMounted(async () => {
   font-weight: 700;
 }
 .pd-alias {
-  margin: 0 0 4px;
+  margin: 0 0 var(--m-space-1);
   color: var(--fg-dim);
   font-size: 13px;
 }
 .pd-counts {
-  margin: 6px 0 0;
+  margin: var(--m-space-2) 0 0;
   color: var(--fg-dim);
   font-size: 12.5px;
 }
 .pd-counts .dot {
-  margin: 0 6px;
+  margin: 0 var(--m-space-2);
 }
 .pd-note-line {
-  margin: 8px 0 0;
+  margin: var(--m-space-2) 0 0;
   color: var(--fg-dim);
   font-size: 12.5px;
   line-height: 1.6;
@@ -576,27 +575,27 @@ onMounted(async () => {
 
 .pd-body {
   display: flex;
-  gap: 14px;
+  gap: var(--m-space-3);
   align-items: flex-start;
 }
 .pd-main {
   flex: 1;
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--m-radius-md);
   background: var(--bg-2);
-  padding: 0 14px 14px;
+  padding: 0 var(--m-space-3) var(--m-space-3);
 }
 .pd-tabs {
   display: flex;
-  gap: 4px;
+  gap: var(--m-space-1);
   border-bottom: 1px solid var(--line);
-  margin: 0 -14px 12px;
-  padding: 0 14px;
+  margin: 0 calc(-1 * var(--m-space-4)) var(--m-space-3);
+  padding: 0 var(--m-space-3);
 }
 .pd-tab {
   height: 40px;
-  padding: 0 10px;
+  padding: 0 var(--m-space-3);
   border: 0;
   background: none;
   color: var(--fg-dim);
@@ -609,7 +608,7 @@ onMounted(async () => {
   border-bottom-color: var(--accent);
 }
 .tab-n {
-  margin-left: 4px;
+  margin-left: var(--m-space-1);
   color: var(--fg-dim);
   font-size: 11.5px;
 }
@@ -617,7 +616,7 @@ onMounted(async () => {
   min-height: 240px;
 }
 .pd-state {
-  padding: 60px 0;
+  padding: var(--m-space-8) 0;
   text-align: center;
   color: var(--fg-dim);
   font-size: 13px;
@@ -626,11 +625,11 @@ onMounted(async () => {
   font-size: 12px;
 }
 .state-btn {
-  margin-top: 10px;
+  margin-top: var(--m-space-3);
   height: 30px;
-  padding: 0 14px;
+  padding: 0 var(--m-space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-3);
   color: var(--fg);
   cursor: pointer;
@@ -642,14 +641,14 @@ onMounted(async () => {
 .pd-more {
   display: flex;
   justify-content: center;
-  padding: 14px 0 4px;
+  padding: var(--m-space-3) 0 var(--m-space-1);
 }
 
 .video-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 14px;
-  padding-top: 4px;
+  gap: var(--m-space-3);
+  padding-top: var(--m-space-1);
 }
 .video-grid :deep([data-testid='card-tag-none']) {
   display: none;
@@ -657,15 +656,15 @@ onMounted(async () => {
 .album-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
-  gap: 14px;
-  padding-top: 4px;
+  gap: var(--m-space-3);
+  padding-top: var(--m-space-1);
 }
 .album-card {
   display: flex;
   flex-direction: column;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--m-radius-md);
   background: var(--bg-2);
   color: var(--fg);
   cursor: pointer;
@@ -702,8 +701,8 @@ onMounted(async () => {
   position: absolute;
   left: 8px;
   bottom: 8px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 2px var(--m-space-2);
+  border-radius: var(--m-radius-xs);
   background: rgba(0, 0, 0, 0.66);
   color: #fff;
   font-size: 11px;
@@ -712,7 +711,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 8px 10px 10px;
+  padding: var(--m-space-2) var(--m-space-3) var(--m-space-3);
 }
 .ac-title {
   font-size: 13px;
@@ -727,25 +726,25 @@ onMounted(async () => {
 }
 
 .pd-side {
-  width: 348px;
-  flex: 0 0 348px;
+  width: var(--m-layout-panel);
+  flex: 0 0 var(--m-layout-panel);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--m-space-3);
   position: sticky;
   top: 12px;
 }
 .panel-card {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--m-radius-md);
   background: var(--bg-2);
-  padding: 12px 14px 14px;
+  padding: var(--m-space-3) var(--m-space-3) var(--m-space-3);
 }
 .panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 8px;
+  padding-bottom: var(--m-space-2);
   border-bottom: 1px solid var(--line);
   font-size: 13px;
   font-weight: 600;
@@ -758,8 +757,8 @@ onMounted(async () => {
 .meta-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px 16px;
-  margin: 10px 0 0;
+  gap: var(--m-space-3) var(--m-space-4);
+  margin: var(--m-space-3) 0 0;
 }
 .meta-grid dt {
   color: var(--fg-dim);
@@ -771,28 +770,28 @@ onMounted(async () => {
   word-break: break-word;
 }
 .pd-note {
-  margin: 10px 0 0;
+  margin: var(--m-space-3) 0 0;
   color: var(--fg);
   font-size: 12.5px;
   line-height: 1.7;
   white-space: pre-wrap;
 }
 .pd-empty {
-  margin: 10px 0 0;
+  margin: var(--m-space-3) 0 0;
   color: var(--fg-dim);
   font-size: 12.5px;
 }
 .side-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--m-space-2);
+  margin-top: var(--m-space-3);
 }
 .act-btn {
   height: 30px;
-  padding: 0 12px;
+  padding: 0 var(--m-space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--m-radius-sm);
   background: var(--bg-3);
   color: var(--fg);
   font-size: 12.5px;
