@@ -1,0 +1,91 @@
+/**
+ * useMediaAdminApi.js —— 管理端（/api/media/admin/*）接口收口
+ *
+ * 只在 v2 管理后台（/v2/admin）里用。与站端 useMediaApi 共用 mediaAdminRequest：
+ *   - 不解包 AjaxResult，列表按若依 TableDataInfo（rows/total）读取；
+ *   - 已登录时带 Bearer，未登录带设备键（写接口都会 403，由页面显示无权限）。
+ *
+ * 契约来源：QTools-M/src/api/media.js（旧管理端）+ 后端 MediaAdmin*Controller。
+ */
+import { mediaAdminRequest } from './useMediaApi'
+
+/* ------------------------------------------------------------------ 通用 */
+
+/** 若依 TableDataInfo / 裸数组 / {list} 三种形态归一化成 { rows, total } */
+export function normalizePage(res) {
+  if (Array.isArray(res)) return { rows: res, total: res.length }
+  const body = res && typeof res === 'object' && res.data && typeof res.data === 'object' ? res.data : res
+  const list = (body && (body.rows || body.list || body.items || body.records)) || []
+  const total = body && body.total != null ? body.total : list.length
+  const n = Number(total)
+  return { rows: Array.isArray(list) ? list : [], total: Number.isFinite(n) ? n : 0 }
+}
+
+/** 后端错误体统一是 { error } / { msg }，HTTP 状态在 error.status 或 error.response.status */
+export function adminErrorText(err) {
+  const body = (err && err.body) || (err && err.response && err.response.data)
+  if (body && typeof body === 'object') return String(body.error || body.msg || '')
+  if (typeof body === 'string' && body) return body.slice(0, 200)
+  return (err && err.message) || ''
+}
+
+export function adminErrorStatus(err) {
+  const st = (err && err.status) || (err && err.response && err.response.status)
+  return Number(st) || 0
+}
+
+/* ------------------------------------------------------------------ 库根 */
+
+/** GET /admin/roots → [{ id,name,path,kind,guestVisible,note,exists,readable,videoCount,albumCount,photoCount,isDefault }] */
+export function listRoots() {
+  return mediaAdminRequest({ url: '/roots' })
+}
+
+/** POST /admin/roots { name, path, kind, guestVisible, note } */
+export function createRoot(data) {
+  return mediaAdminRequest({ url: '/roots', method: 'post', data: data || {} })
+}
+
+/** PUT /admin/roots/{id} —— 局部更新（也用于切「未登录可见」） */
+export function updateRoot(id, data) {
+  return mediaAdminRequest({ url: '/roots/' + encodeURIComponent(id), method: 'put', data: data || {} })
+}
+
+/** DELETE /admin/roots/{id} —— 仍有引用时后端 400，message 带引用数 */
+export function deleteRoot(id) {
+  return mediaAdminRequest({ url: '/roots/' + encodeURIComponent(id), method: 'delete' })
+}
+
+/* -------------------------------------------------------- 分级可见性策略 */
+
+/** GET /admin/rating-policy → { general, guidance, restricted, items:[{value,label,guestVisible}] } */
+export function getRatingPolicy() {
+  return mediaAdminRequest({ url: '/rating-policy' })
+}
+
+/** PUT /admin/rating-policy —— 只传要改的档位（true = 未登录可见） */
+export function setRatingPolicy(payload) {
+  return mediaAdminRequest({ url: '/rating-policy', method: 'put', data: payload || {} })
+}
+
+/* ------------------------------------------------------------------ 工作室 */
+
+/** GET /admin/studios?q=&page=&size= → { rows, total } */
+export function listStudios(params) {
+  return mediaAdminRequest({ url: '/studios', params: params || {} })
+}
+
+/** POST /admin/studios { name, note? } */
+export function createStudio(data) {
+  return mediaAdminRequest({ url: '/studios', method: 'post', data: data || {} })
+}
+
+/** PUT /admin/studios/{id} { name?, note? } */
+export function updateStudio(id, data) {
+  return mediaAdminRequest({ url: '/studios/' + encodeURIComponent(id), method: 'put', data: data || {} })
+}
+
+/** DELETE /admin/studios/{id} —— 有引用时后端 4xx */
+export function deleteStudio(id) {
+  return mediaAdminRequest({ url: '/studios/' + encodeURIComponent(id), method: 'delete' })
+}

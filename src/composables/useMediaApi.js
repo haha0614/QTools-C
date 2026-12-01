@@ -102,6 +102,34 @@ async function mediaRequest(config) {
 /* ------------------------------------------------------------------ 数据层 */
 
 /**
+ * 管理端请求（/api/media/admin/*）
+ *
+ * 与站端 mediaRequest 的差别：**不解包 AjaxResult**。管理端列表沿用的是
+ * 若依 TableDataInfo（`{code, rows, total}`，没有 data 字段），若在这里按
+ * 「code===200 取 data」解包会得到 undefined；具体页面自己按 contract 归一化。
+ *
+ * @param {{url:string, method?:string, data?:any, params?:any, silent?:boolean, headers?:object, timeout?:number}} config
+ */
+export async function mediaAdminRequest(config) {
+  const opt = config || {}
+  const res = await request({
+    url: MEDIA_PREFIX + '/admin' + opt.url,
+    method: opt.method || 'get',
+    data: opt.data,
+    params: opt.params,
+    silent: opt.silent !== false,
+    headers: mediaHeaders(opt.headers),
+    ...(opt.timeout ? { timeout: opt.timeout } : {})
+  })
+  // 服务端首次下发的 owner 仍要落盘（与站端一致）
+  const ownerFromBody =
+    (res && typeof res === 'object' && typeof res.ownerKey === 'string' && res.ownerKey) ||
+    (res && typeof res === 'object' && res.data && typeof res.data.ownerKey === 'string' && res.data.ownerKey)
+  if (ownerFromBody) writeOwner(ownerFromBody)
+  return res
+}
+
+/**
  * 聚合索引（videos / albums / people / stats）
  * 后端：GET /api/media/index —— 带 ETag，命中 304 时 axios 仍按 200 走缓存体
  * @param {{silent?:boolean}} [options]

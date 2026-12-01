@@ -228,6 +228,26 @@ const routes = [
         name: 'V2Me',
         component: () => import('../views/media/v2/MePage.vue'),
         meta: { title: '我的' }
+      },
+      // 管理后台（站长）：v2 管理端逐页接入，先从工作室/库根开始
+      {
+        path: 'admin',
+        component: () => import('../layouts/AdminShell.vue'),
+        children: [
+          { path: '', redirect: '/v2/admin/roots' },
+          {
+            path: 'roots',
+            name: 'V2AdminRoots',
+            component: () => import('../views/media/v2/admin/RootsAdminPage.vue'),
+            meta: { title: '库根管理' }
+          },
+          {
+            path: 'studios',
+            name: 'V2AdminStudios',
+            component: () => import('../views/media/v2/admin/StudiosAdminPage.vue'),
+            meta: { title: '工作室管理' }
+          }
+        ]
       }
     ]
   },

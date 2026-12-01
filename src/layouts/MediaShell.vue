@@ -36,17 +36,15 @@
         >
           <el-icon :size="17"><Moon v-if="isDark" /><Sunny v-else /></el-icon>
         </button>
-        <a
+        <RouterLink
           v-if="isOwner"
           class="ms-icon"
-          href="/admin-ui/"
-          target="_blank"
-          rel="noopener"
+          to="/v2/admin"
           title="管理后台"
           aria-label="管理后台"
         >
           <el-icon :size="17"><Setting /></el-icon>
-        </a>
+        </RouterLink>
         <RouterLink v-if="!state.user" class="ms-login" to="/login">登录</RouterLink>
         <RouterLink v-else class="ms-user" to="/v2/me" :title="userName + ' · 我的'">{{ userName }}</RouterLink>
       </div>
