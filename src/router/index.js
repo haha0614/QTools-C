@@ -258,6 +258,12 @@ const routes = [
             name: 'V2AdminLibrary',
             component: () => import('../views/media/v2/admin/MediaAdminPage.vue'),
             meta: { title: '媒体库' }
+          },
+          {
+            path: 'review',
+            name: 'V2AdminReview',
+            component: () => import('../views/media/v2/admin/ReviewAdminPage.vue'),
+            meta: { title: '内容审核' }
           }
         ]
       }

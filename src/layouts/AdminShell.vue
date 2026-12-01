@@ -5,7 +5,7 @@
   权限：站长（role=owner）才渲染菜单与页面；其它角色只看到一句说明（后端 media:admin:* 仍会兜底 403）。
 
   5 个页面沿用旧管理端 sys_menu 的划分（媒体库 / 人物 / 工作室 / 库根 / 审核），
-  当前进度：库根、工作室、人物、媒体库已接；审核置灰标注「待接」，避免点进空白页。
+  当前进度：5 页全部接入；「待接」机制保留，后续新增页仍在旧版操作。
 -->
 <template>
   <div class="media-scope admin-shell-wrap">
@@ -58,7 +58,7 @@ const NAV = [
   { to: '/v2/admin/persons', label: '人物管理', icon: User, ready: true },
   { to: '/v2/admin/studios', label: '工作室管理', icon: Collection, ready: true },
   { to: '/v2/admin/roots', label: '库根管理', icon: FolderOpened, ready: true },
-  { to: '/v2/admin/review', label: '内容审核', icon: View, ready: false }
+  { to: '/v2/admin/review', label: '内容审核', icon: View, ready: true }
 ]
 
 function isActive(item) {

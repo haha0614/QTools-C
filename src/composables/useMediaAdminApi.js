@@ -167,3 +167,38 @@ export function trashStats() {
 export function restoreTrash(data) {
   return mediaAdminRequest({ url: '/trash/restore', method: 'post', data: data || {} })
 }
+
+/* ------------------------------------------------------------------ 内容审核 */
+
+/** GET /admin/review/summary → { album:{pending,approved,rejected}, video:{...} } */
+export function reviewSummary() {
+  return mediaAdminRequest({ url: '/review/summary' })
+}
+
+/**
+ * GET /admin/review/list?type=album|video&state=pending|approved|rejected|all&keyword=&page=&size=
+ * → { rows, total, page, size, type, state }（非 TableDataInfo，字段是 page/size 不是 pageNum/pageSize）
+ * album row: { id,title,dir,count,bytes,cover,contentRating,reviewState,confirmed,mtime,persons,personIds,primaryPerson }
+ * video row: { id,title,dir,bytes,poster,relPath,dur,w,h,contentRating,reviewState,mtime,persons... }
+ */
+export function reviewList(params) {
+  return mediaAdminRequest({ url: '/review/list', params: params || {} })
+}
+
+/** POST /admin/review/state { type:'album'|'video', ids:[...], state:'approved'|'rejected'|'pending' } */
+export function reviewSetState(type, ids, state) {
+  return mediaAdminRequest({
+    url: '/review/state',
+    method: 'post',
+    data: { type: type, ids: ids || [], state: state }
+  })
+}
+
+/** POST /admin/review/inbound/approve { ids:[albumId...] } —— 通过并采纳（review_state=approved + confirmed=1） */
+export function reviewInboundApprove(ids) {
+  return mediaAdminRequest({
+    url: '/review/inbound/approve',
+    method: 'post',
+    data: { ids: ids || [] }
+  })
+}
