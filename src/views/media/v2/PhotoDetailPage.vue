@@ -9,7 +9,11 @@
     <div class="pd-wrap">
       <!-- 顶部 -->
       <div class="pd-top">
-        <RouterLink class="back-link" :to="albumTo">
+        <button v-if="fromFlat" class="back-link" type="button" @click="backToList">
+          <el-icon :size="13"><ArrowLeft /></el-icon>
+          图片站
+        </button>
+        <RouterLink v-else class="back-link" :to="albumTo">
           <el-icon :size="13"><ArrowLeft /></el-icon>
           相册
         </RouterLink>
@@ -269,7 +273,12 @@ function step(delta) {
   const n = photos.value.length
   if (n < 2) return
   const next = (index.value + delta + n) % n
-  router.replace('/v2/photos/' + albumId.value + '/' + (next + 1))
+  router.replace({ path: '/v2/photos/' + albumId.value + '/' + (next + 1), query: route.query })
+}
+
+function backToList() {
+  if (fromFlat.value) router.back()
+  else router.push(albumTo.value)
 }
 
 function onKey(e) {
@@ -281,7 +290,7 @@ function onKey(e) {
     e.preventDefault()
     step(1)
   } else if (e.key === 'Escape') {
-    router.push(albumTo.value)
+    backToList()
   }
 }
 
@@ -344,6 +353,7 @@ watch(index, () => {
   color: var(--fg-dim);
   padding-bottom: var(--m-space-3);
 }
+button.back-link { background: transparent; font: inherit; cursor: pointer; }
 .back-link {
   display: inline-flex;
   align-items: center;

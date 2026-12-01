@@ -53,8 +53,12 @@
     </header>
 
     <main class="ms-main">
-      <!-- 子路由出口：MediaShell 只是外壳，列表页 / 详情页都是它的子路由 -->
-      <RouterView />
+      <!-- 子路由出口：列表页缓存，进出详情不重载、不丢滚动；详情页不缓存 -->
+      <RouterView v-slot="{ Component }">
+        <KeepAlive :include="['PhotosPage', 'LibraryPage']">
+          <component :is="Component" />
+        </KeepAlive>
+      </RouterView>
     </main>
   </div>
 </template>

@@ -138,7 +138,7 @@
           <button class="chip chip-clear" type="button" @click="clearAll">清除全部</button>
         </div>
 
-        <div ref="contentEl" class="lib-scroll">
+        <div ref="contentEl" class="lib-scroll" @scroll="onScrollSave">
           <div v-if="loading" class="lib-state">
             <span class="lib-spinner" aria-hidden="true"></span>
             正在读取媒体库…
@@ -308,7 +308,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, Close, Grid, List, Operation, Search, Select } from '@element-plus/icons-vue'
@@ -1072,6 +1072,15 @@ function saveScroll() {
     if (contentEl.value) sessionStorage.setItem(SCROLL_KEY, String(contentEl.value.scrollTop || 0))
   } catch (e) { /* 隐私模式忽略 */ }
 }
+let scrollTick = 0
+function onScrollSave() {
+  if (scrollTick) return
+  scrollTick = requestAnimationFrame(() => {
+    scrollTick = 0
+    saveScroll()
+  })
+}
+
 function restoreScroll() {
   if (!route.query || route.query.restore !== '1') return
   let top = 0
@@ -1097,6 +1106,19 @@ function openPerson(id) {
   router.push('/media/person/' + encodeURIComponent(String(id)))
 }
 
+let wasDeactivated = false
+onDeactivated(() => {
+  wasDeactivated = true
+})
+onActivated(() => {
+  if (!wasDeactivated) return
+  wasDeactivated = false
+  nextTick(() => {
+    let top = 0
+    try { top = Number(sessionStorage.getItem(SCROLL_KEY) || 0) } catch (e) { top = 0 }
+    if (top && contentEl.value) contentEl.value.scrollTop = top
+  })
+})
 onBeforeUnmount(saveScroll)
 
 /* ------------------------------------------------------------ 侧栏自适应 */

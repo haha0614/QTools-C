@@ -38,7 +38,7 @@
       </aside>
 
       <!-- ================= 右侧内容 ================= -->
-      <section ref="contentEl" class="ph-main">
+      <section ref="contentEl" class="ph-main" @scroll="onScroll">
         <div class="ph-toolbar">
           <button
             class="tb-icon"
@@ -58,7 +58,7 @@
             </button>
           </label>
 
-          <span class="tb-count">{{ view === 'flat' ? '共 ' + totalPhotos + ' 张 · ' + totalAlbums + ' 套' : '共 ' + totalAlbums + ' 套 · ' + totalPhotos + ' 张' }}</span>
+          <span class="tb-count">{{ view === 'flat' ? '已显示 ' + flatVisible.length + ' / ' + totalPhotos + ' 张 · ' + totalAlbums + ' 套' : '共 ' + totalAlbums + ' 套 · ' + totalPhotos + ' 张' }}</span>
 
           <span class="tb-spacer" />
 
@@ -130,11 +130,8 @@
               <img :src="photoThumbUrl(it.a.id, it.hash || it.i)" :alt="it.a.title + ' #' + (it.i + 1)" loading="lazy" />
             </button>
           </div>
-          <div v-if="flatRemain" class="flat-more">
-            <button class="state-retry" type="button" @click="showMoreFlat">
-              加载更多（{{ flatVisible.length }} / {{ flatAll.length }}）
-            </button>
-          </div>
+          <p v-if="flatRemain" class="flat-more">继续下滑加载更多（{{ flatVisible.length }} / {{ flatAll.length }}）</p>
+          <p v-else class="flat-more">已全部加载（{{ flatAll.length }} 张）</p>
         </template>
 
         <template v-else>
@@ -190,7 +187,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Close, Grid, Operation, Search } from '@element-plus/icons-vue'
 import { getIndex, photoThumbUrl, thumbUrlFromRel } from '@/composables/useMediaApi'
@@ -399,36 +396,34 @@ const sorted = computed(() => {
 const pageCount = computed(() => Math.max(1, Math.ceil(sorted.value.length / pageSize.value)))
 const paged = computed(() => sorted.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 
-/* 平铺视图：把相册按 count 展开成单图序列，分批渲染 */
-const flatAlbums = computed(() => {
-  const list = sorted.value.slice()
-  if (flatSort.value === 'title-asc') {
-    return list.sort((a, b) =>
-      String(a.title || '').localeCompare(String(b.title || ''), 'zh-Hans-CN', { numeric: true })
-    )
-  }
-  if (flatSort.value === 'title-desc') {
-    return list.sort((a, b) =>
-      String(b.title || '').localeCompare(String(a.title || ''), 'zh-Hans-CN', { numeric: true })
-    )
-  }
-  if (flatSort.value === 'random') {
-    return list.sort((a, b) => flatRankOf(a.id) - flatRankOf(b.id))
-  }
-  return list
-})
-
+/* 平铺视图：把相册按 count 展开成单图序列，分批渲染；随机是「单图级」打乱，不按相册成块 */
 const flatAll = computed(() => {
-  const out = []
-  for (const a of flatAlbums.value) {
+  const base = []
+  for (const a of sorted.value) {
     const n = Math.max(0, Math.trunc(Number(a.count) || 0))
     const photos = Array.isArray(a.photos) ? a.photos : []
     for (let i = 0; i < n; i += 1) {
       const ph = photos[i]
-      out.push({ a, i, hash: ph && ph.hash ? ph.hash : '' })
+      base.push({ a, i, hash: ph && ph.hash ? ph.hash : '' })
     }
   }
-  return out
+  if (flatSort.value === 'random') {
+    return base.sort(
+      (x, y) => flatRankOf(x.a.id + ':' + x.i) - flatRankOf(y.a.id + ':' + y.i)
+    )
+  }
+  if (flatSort.value === 'title-asc' || flatSort.value === 'title-desc') {
+    const sign = flatSort.value === 'title-asc' ? 1 : -1
+    return base.sort((x, y) => {
+      const t = String(x.a.title || '').localeCompare(String(y.a.title || ''), 'zh-Hans-CN', {
+        numeric: true
+      })
+      if (t) return t * sign
+      const byId = String(x.a.id).localeCompare(String(y.a.id))
+      return byId ? byId * sign : (x.i - y.i) * sign
+    })
+  }
+  return base
 })
 
 const flatVisible = computed(() => flatAll.value.slice(0, flatShown.value))
@@ -436,6 +431,20 @@ const flatRemain = computed(() => Math.max(0, flatAll.value.length - flatShown.v
 
 function showMoreFlat() {
   flatShown.value = Math.min(flatAll.value.length, flatShown.value + FLAT_BATCH)
+}
+
+/* 平铺无限下滑：距底部 600px 内自动追加一批 */
+let scrollRaf = 0
+function onScroll() {
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    saveScroll()
+    if (view.value !== 'flat' || !flatRemain.value) return
+    const el = contentEl.value
+    if (!el) return
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 600) showMoreFlat()
+  })
 }
 
 function setView(v) {
@@ -575,7 +584,22 @@ watch(
   { deep: true }
 )
 
+let wasDeactivated = false
+onDeactivated(() => {
+  wasDeactivated = true
+  saveState()
+})
+onActivated(() => {
+  if (!wasDeactivated) return
+  wasDeactivated = false
+  nextTick(() => {
+    let top = 0
+    try { top = Number(sessionStorage.getItem(PAGE_KEY) || 0) } catch (e) { top = 0 }
+    if (top && contentEl.value) contentEl.value.scrollTop = top
+  })
+})
 onBeforeUnmount(() => {
+  if (scrollRaf) cancelAnimationFrame(scrollRaf)
   saveScroll()
   saveState()
 })
