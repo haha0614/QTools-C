@@ -385,10 +385,32 @@
 
               <!-- 历史 -->
               <template v-else>
-                <div class="empty-panel">
-                  <p class="empty-title">还没有观看记录</p>
-                  <p class="empty-sub">播放后会在这里显示最近观看时间与进度。</p>
-                </div>
+                <section class="panel-card">
+                  <header class="panel-head">
+                    <h4>观看记录</h4>
+                    <span class="panel-sub">{{ history.length ? history.length + ' 条' : '' }}</span>
+                  </header>
+                  <p v-if="historyLoading" class="muted">正在读取…</p>
+                  <p v-else-if="!history.length" class="muted">还没有观看记录。播过的视频会出现在这里。</p>
+                  <div v-else class="history-list">
+                    <button
+                      v-for="h in history"
+                      :key="h.id"
+                      class="history-row"
+                      :class="{ 'is-active': String(h.id) === videoId }"
+                      type="button"
+                      :title="h.title"
+                      @click="openHistory(h)"
+                    >
+                      <img class="h-thumb" :src="videoThumbUrl(h.id, h.thumb)" :alt="h.title" loading="lazy" />
+                      <span class="h-main">
+                        <span class="h-title">{{ h.title }}</span>
+                        <span class="h-sub">{{ progressText(h) }}<template v-if="h.t"> · {{ timeAgo(h.t) }}</template></span>
+                      </span>
+                      <span v-if="String(h.id) === videoId" class="h-cur">当前</span>
+                    </button>
+                  </div>
+                </section>
               </template>
             </div>
           </aside>
@@ -453,6 +475,7 @@ import { gainPlugin } from '@/components/player/plugins/gain'
 import {
   addFav,
   addPlaylistVideos,
+  addRecent,
   createPlaylist,
   delFav,
   getEditPolicy,
@@ -462,10 +485,12 @@ import {
   getVideoSynopsis,
   getUser,
   listPlaylists,
+  listRecent,
   listTags,
   saveVideoMeta,
   saveVideoSynopsis,
-  useMediaApi
+  useMediaApi,
+  videoThumbUrl
 } from '@/composables/useMediaApi'
 
 const route = useRoute()
@@ -635,17 +660,22 @@ const playlists = ref([])
 const plOpen = ref(false)
 const plBusy = ref(false)
 const newPlaylistName = ref('')
+const history = ref([])
+const historyLoading = ref(false)
+const historyLoaded = ref(false)
+const lastReportAt = ref(0)
 
 const TABS = computed(() => [
   { key: 'detail', label: '详情' },
   { key: 'queue', label: '队列', count: queue.value.ids.length || null },
   { key: 'markers', label: '标记', count: markers.value.length || null },
   { key: 'file', label: '文件' },
-  { key: 'history', label: '历史' }
+  { key: 'history', label: '历史', count: historyLoaded.value ? history.value.length || null : null }
 ])
 
 watch(tab, (v) => {
   if (v === 'queue') scrollQueueToActive()
+  if (v === 'history') loadHistory(true)
 })
 
 async function loadMeta() {
@@ -952,11 +982,12 @@ onMounted(() => {
   window.addEventListener('beforeunload', saveProgress)
 })
 watch(videoId, () => {
-  saveProgress()
+  saveProgress(true)
+  lastReportAt.value = 0
   load()
 })
 onBeforeUnmount(() => {
-  saveProgress()
+  saveProgress(true)
   window.clearInterval(posTimer)
   window.removeEventListener('beforeunload', saveProgress)
 })
@@ -1020,12 +1051,13 @@ function onEnded() {
   if (v) {
     clearPos(String(v.id))
     pushRecent(0, Number(v.dur) || 0)
+    reportRecent(String(v.id), 0, Number(v.dur) || 0, true)
   }
   if (hasNext.value) goQueue(1)
 }
 
 /** 每 5 秒 / 离开页面时落一次本地续播点（旧站同口径，跨 /v2 与 /media 互通）。 */
-function saveProgress() {
+function saveProgress(force) {
   const v = video.value
   const pl = playerRef.value && playerRef.value.player
   if (!v || !pl || !pl.state) return
@@ -1040,6 +1072,65 @@ function saveProgress() {
   }
   writePos(t)
   pushRecent(t, dur)
+  reportRecent(id, t, dur, force === true)
+}
+
+/** 后端观看记录（跨设备）——30 秒一报，离开页面时强制报一次。 */
+function reportRecent(id, t, dur, force) {
+  if (!id) return
+  const now = Date.now()
+  if (!force && now - lastReportAt.value < 10000) return
+  lastReportAt.value = now
+  addRecent({ kind: 'video', id: String(id), pos: Math.round(t || 0), dur: Math.round(dur || 0) }).catch(() => {})
+}
+
+async function loadHistory(force) {
+  if (historyLoading.value) return
+  if (historyLoaded.value && !force) return
+  historyLoading.value = true
+  try {
+    const res = await listRecent({ kind: 'video', silent: true })
+    const rows = (res && res.videos) || []
+    history.value = rows.map((r) => ({ ...r, active: String(r.id) === videoId.value }))
+    historyLoaded.value = true
+  } catch (e) {
+    history.value = []
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function fmtSec(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  const mm = h ? String(m).padStart(2, '0') : String(m)
+  return (h ? h + ':' : '') + mm + ':' + String(r).padStart(2, '0')
+}
+
+function progressText(h) {
+  const pos = Number(h && h.pos) || 0
+  const dur = Number(h && h.dur) || 0
+  if (pos <= 1) return '未开始'
+  return dur ? '看到 ' + fmtSec(pos) + ' / ' + fmtSec(dur) : '看到 ' + fmtSec(pos)
+}
+
+function timeAgo(ts) {
+  const t = Number(ts) || 0
+  if (!t) return ''
+  const diff = Date.now() - t
+  if (diff < 60 * 1000) return '刚刚'
+  if (diff < 3600 * 1000) return Math.floor(diff / 60000) + ' 分钟前'
+  if (diff < 24 * 3600 * 1000) return Math.floor(diff / 3600000) + ' 小时前'
+  const d = new Date(t)
+  return d.getMonth() + 1 + ' 月 ' + d.getDate() + ' 日'
+}
+
+function openHistory(h) {
+  if (!h || String(h.id) === videoId.value) return
+  saveProgress()
+  router.replace('/v2/videos/' + encodeURIComponent(String(h.id)))
 }
 
 /** 切画质：记住当前位置 → 换档 → 新源就绪后跳回去并继续播。 */
@@ -1687,6 +1778,49 @@ async function copyLink() {
 .q-cur { flex: 0 0 auto; margin-left: auto; font-size: 11px; color: var(--accent); }
 .queue-empty { margin: var(--m-space-3) 0; font-size: 12.5px; line-height: 1.6; color: var(--fg-dim); }
 .queue-hint { margin: var(--m-space-2) 0 0; font-size: 11px; line-height: 1.6; color: var(--fg-dim); }
+
+/* 历史 tab */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: calc(100vh - 330px);
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--m-space-1));
+  padding: 0 var(--m-space-1);
+}
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: var(--m-space-2);
+  width: 100%;
+  padding: 4px var(--m-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--m-radius-sm);
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.history-row:hover { background: var(--bg-2); }
+.history-row.is-active { border-color: var(--accent); background: var(--bg-2); }
+.h-thumb {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 36px;
+  border-radius: var(--m-radius-xs);
+  background: var(--bg-3) center / cover no-repeat;
+  object-fit: cover;
+}
+.h-main { display: flex; min-width: 0; flex-direction: column; line-height: 1.35; }
+.h-title {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.h-sub { font-size: 11px; color: var(--fg-dim); }
+.h-cur { flex: 0 0 auto; margin-left: auto; font-size: 11px; color: var(--accent); }
 
 /* 文件 tab 操作 */
 .file-actions .act-btn + .act-btn { margin-top: 0; }
