@@ -252,6 +252,12 @@ const routes = [
             name: 'V2AdminPersons',
             component: () => import('../views/media/v2/admin/PersonAdminPage.vue'),
             meta: { title: '人物管理' }
+          },
+          {
+            path: 'library',
+            name: 'V2AdminLibrary',
+            component: () => import('../views/media/v2/admin/MediaAdminPage.vue'),
+            meta: { title: '媒体库' }
           }
         ]
       }

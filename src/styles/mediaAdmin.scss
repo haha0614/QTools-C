@@ -104,6 +104,7 @@
 .adm-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--m-space-2) var(--m-space-3);
 }

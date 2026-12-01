@@ -111,3 +111,59 @@ export function updatePerson(id, data) {
 export function deletePerson(id) {
   return mediaAdminRequest({ url: '/persons/' + encodeURIComponent(id), method: 'delete' })
 }
+
+/* ------------------------------------------------------------------ 媒体库（视频 / 回收站） */
+
+/**
+ * GET /admin/videos?keyword=&rating=&noTag=&hidden=&pageNum=&pageSize=
+ * → TableDataInfo { rows, total }（PageHelper 读 pageNum/pageSize）
+ * row: { id,title,folder,relPath,size,dur,w,h,vcodec,browserOk,poster,hidden,
+ *        contentRating,reviewState,mtime,missing,lastSeen,personText,studioText,tags:[{id,name,color}] }
+ */
+export function listAdminVideos(params) {
+  return mediaAdminRequest({ url: '/videos', params: params || {} })
+}
+
+/** PUT /admin/video/{id}/rating { rating } */
+export function updateVideoRating(id, rating) {
+  return mediaAdminRequest({
+    url: '/video/' + encodeURIComponent(id) + '/rating',
+    method: 'put',
+    data: { rating: rating }
+  })
+}
+
+/** POST /admin/rating/batch { type:'video'|'album', ids:[...], rating } → { requested, matched, updated } */
+export function batchRating(type, ids, rating) {
+  return mediaAdminRequest({
+    url: '/rating/batch',
+    method: 'post',
+    data: { type: type, ids: ids || [], rating: rating }
+  })
+}
+
+/** DELETE /admin/{kind}/{id} —— 软删到回收站（不会真删） */
+export function trashItem(kind, id) {
+  return mediaAdminRequest({
+    url: '/' + encodeURIComponent(kind) + '/' + encodeURIComponent(id),
+    method: 'delete'
+  })
+}
+
+/**
+ * GET /admin/trash?kind=&keyword=&pageNum=&pageSize= → { rows, total }
+ * row: { kind,id,name,originalRel,orphan,trashRel,bytes,deletedAt,isDir,thumbUrl }
+ */
+export function listTrash(params) {
+  return mediaAdminRequest({ url: '/trash', params: params || {} })
+}
+
+/** GET /admin/trash/stats → { count, bytes, byKind:{video:{count,bytes},album:{...},photo:{...}} } */
+export function trashStats() {
+  return mediaAdminRequest({ url: '/trash/stats' })
+}
+
+/** POST /admin/trash/restore { kind, id, trashRel? } */
+export function restoreTrash(data) {
+  return mediaAdminRequest({ url: '/trash/restore', method: 'post', data: data || {} })
+}
