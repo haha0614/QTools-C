@@ -228,7 +228,8 @@ const personList = computed(() => {
   return list.filter(Boolean)
 })
 
-const albumTo = computed(() => '/v2/photos/' + albumId.value)
+const fromFlat = computed(() => route.query.from === 'flat')
+const albumTo = computed(() => (fromFlat.value ? '/v2/photos?restore=1' : '/v2/photos/' + albumId.value))
 
 const legacyHref = computed(() => '/media#/photos/' + encodeURIComponent(albumId.value))
 

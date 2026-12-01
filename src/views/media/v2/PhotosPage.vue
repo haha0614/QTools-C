@@ -58,22 +58,38 @@
             </button>
           </label>
 
-          <span class="tb-count">共 {{ totalAlbums }} 套 · {{ totalPhotos }} 张</span>
+          <span class="tb-count">{{ view === 'flat' ? '共 ' + totalPhotos + ' 张 · ' + totalAlbums + ' 套' : '共 ' + totalAlbums + ' 套 · ' + totalPhotos + ' 张' }}</span>
 
           <span class="tb-spacer" />
 
-          <label class="tb-select">
+          <label v-if="view === 'group'" class="tb-select">
             <span class="tb-label">排序</span>
             <select v-model="sort">
               <option v-for="o in SORT_OPTS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </label>
 
-          <label class="tb-select">
+          <label v-else class="tb-select">
+            <span class="tb-label">排序</span>
+            <select :value="flatSort" @change="setFlatSort($event.target.value)">
+              <option v-for="o in FLAT_OPTS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </label>
+
+          <label v-if="view === 'group'" class="tb-select">
             <select v-model.number="pageSize" aria-label="每页数量">
               <option v-for="n in PAGE_SIZES" :key="n" :value="n">{{ n }} / 页</option>
             </select>
           </label>
+
+          <div class="tb-view" role="group" aria-label="视图">
+            <button type="button" :class="{ 'is-active': view === 'group' }" title="相册" @click="setView('group')">
+              相册
+            </button>
+            <button type="button" :class="{ 'is-active': view === 'flat' }" title="平铺" @click="setView('flat')">
+              平铺
+            </button>
+          </div>
 
           <div class="tb-zoom" title="缩略图大小">
             <el-icon :size="14"><Grid /></el-icon>
@@ -97,6 +113,29 @@
           <p>没有匹配的相册。</p>
           <button v-if="activeCount || query" class="state-retry" type="button" @click="clearAll">清除筛选</button>
         </div>
+
+        <template v-else-if="view === 'flat'">
+          <p class="flat-note">
+            共 {{ flatAll.length }} 张 · 已显示 {{ flatVisible.length }} 张（{{ totalAlbums }} 套）
+          </p>
+          <div class="flat-grid" :style="gridStyle">
+            <button
+              v-for="it in flatVisible"
+              :key="it.a.id + ':' + it.i"
+              class="flat-cell"
+              type="button"
+              :title="it.a.title + ' #' + (it.i + 1)"
+              @click="openFlat(it.a, it.i)"
+            >
+              <img :src="photoThumbUrl(it.a.id, it.hash || it.i)" :alt="it.a.title + ' #' + (it.i + 1)" loading="lazy" />
+            </button>
+          </div>
+          <div v-if="flatRemain" class="flat-more">
+            <button class="state-retry" type="button" @click="showMoreFlat">
+              加载更多（{{ flatVisible.length }} / {{ flatAll.length }}）
+            </button>
+          </div>
+        </template>
 
         <template v-else>
           <div class="ph-grid" :style="gridStyle">
@@ -154,7 +193,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Close, Grid, Operation, Search } from '@element-plus/icons-vue'
-import { getIndex, thumbUrlFromRel } from '@/composables/useMediaApi'
+import { getIndex, photoThumbUrl, thumbUrlFromRel } from '@/composables/useMediaApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -171,6 +210,15 @@ const SORT_OPTS = [
 const PAGE_SIZES = [18, 24, 36, 48]
 const PAGE_KEY = 'v2-photos-scroll'
 const STATE_KEY = 'v2-photos-state'
+const VIEW_KEY = 'ms.view'
+const FLAT_SORT_KEY = 'ms.flatsort'
+const FLAT_OPTS = [
+  { value: 'album', label: '相册顺序' },
+  { value: 'title-asc', label: '标题 A→Z' },
+  { value: 'title-desc', label: '标题 Z→A' },
+  { value: 'random', label: '随机' }
+]
+const FLAT_BATCH = 240
 
 /* ------------------------------------------------------------ 数据 */
 const loading = ref(true)
@@ -294,8 +342,37 @@ const sort = ref('photos-desc')
 const pageSize = ref(24)
 const page = ref(1)
 const zoom = ref(1)
+const view = ref(readLs(VIEW_KEY) === 'flat' ? 'flat' : 'group')
+const flatSort = ref(normFlatSort(readLs(FLAT_SORT_KEY)))
+const flatShown = ref(FLAT_BATCH)
+const flatRank = new Map()
 const ZOOM_CMIN = ['186px', '224px', '272px']
 const gridStyle = computed(() => ({ '--cmin': ZOOM_CMIN[zoom.value] }))
+
+function readLs(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeLs(key, value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* 隐私模式忽略 */
+  }
+}
+
+function normFlatSort(v) {
+  return FLAT_OPTS.some((o) => o.value === v) ? v : 'album'
+}
+
+function flatRankOf(id) {
+  if (!flatRank.has(id)) flatRank.set(id, Math.random())
+  return flatRank.get(id)
+}
 
 const rankMap = new Map()
 function randRank(id) {
@@ -322,6 +399,63 @@ const sorted = computed(() => {
 const pageCount = computed(() => Math.max(1, Math.ceil(sorted.value.length / pageSize.value)))
 const paged = computed(() => sorted.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 
+/* 平铺视图：把相册按 count 展开成单图序列，分批渲染 */
+const flatAlbums = computed(() => {
+  const list = sorted.value.slice()
+  if (flatSort.value === 'title-asc') {
+    return list.sort((a, b) =>
+      String(a.title || '').localeCompare(String(b.title || ''), 'zh-Hans-CN', { numeric: true })
+    )
+  }
+  if (flatSort.value === 'title-desc') {
+    return list.sort((a, b) =>
+      String(b.title || '').localeCompare(String(a.title || ''), 'zh-Hans-CN', { numeric: true })
+    )
+  }
+  if (flatSort.value === 'random') {
+    return list.sort((a, b) => flatRankOf(a.id) - flatRankOf(b.id))
+  }
+  return list
+})
+
+const flatAll = computed(() => {
+  const out = []
+  for (const a of flatAlbums.value) {
+    const n = Math.max(0, Math.trunc(Number(a.count) || 0))
+    const photos = Array.isArray(a.photos) ? a.photos : []
+    for (let i = 0; i < n; i += 1) {
+      const ph = photos[i]
+      out.push({ a, i, hash: ph && ph.hash ? ph.hash : '' })
+    }
+  }
+  return out
+})
+
+const flatVisible = computed(() => flatAll.value.slice(0, flatShown.value))
+const flatRemain = computed(() => Math.max(0, flatAll.value.length - flatShown.value))
+
+function showMoreFlat() {
+  flatShown.value = Math.min(flatAll.value.length, flatShown.value + FLAT_BATCH)
+}
+
+function setView(v) {
+  view.value = v === 'flat' ? 'flat' : 'group'
+  flatShown.value = FLAT_BATCH
+  writeLs(VIEW_KEY, view.value)
+}
+
+function setFlatSort(v) {
+  flatSort.value = normFlatSort(v)
+  flatShown.value = FLAT_BATCH
+  writeLs(FLAT_SORT_KEY, flatSort.value)
+}
+
+function openFlat(a, i) {
+  saveScroll()
+  saveState()
+  router.push('/v2/photos/' + a.id + '/' + (i + 1) + '?from=flat')
+}
+
 const pageItems = computed(() => {
   const n = pageCount.value
   const p = page.value
@@ -336,8 +470,9 @@ const pageItems = computed(() => {
   return out
 })
 
-watch([filters, query, sort, pageSize], () => {
+watch([filters, query, sort, pageSize, view, flatSort], () => {
   page.value = 1
+  flatShown.value = FLAT_BATCH
 }, { deep: true })
 
 watch(pageCount, (n) => {
@@ -390,7 +525,10 @@ function saveState() {
         sort: sort.value,
         page: page.value,
         pageSize: pageSize.value,
-        zoom: zoom.value
+        zoom: zoom.value,
+        view: view.value,
+        flatSort: flatSort.value,
+        flatShown: flatShown.value
       })
     )
   } catch (e) {
@@ -414,6 +552,9 @@ function restoreState() {
   if (PAGE_SIZES.indexOf(Number(st.pageSize)) >= 0) pageSize.value = Number(st.pageSize)
   if (Number(st.page) > 0) page.value = Number(st.page)
   if (Number(st.zoom) >= 0 && Number(st.zoom) <= 2) zoom.value = Number(st.zoom)
+  if (st.view === 'flat' || st.view === 'group') setView(st.view)
+  if (st.flatSort) setFlatSort(st.flatSort)
+  if (Number(st.flatShown) > 0) flatShown.value = Number(st.flatShown)
 }
 
 function openAlbum(a) {
@@ -429,7 +570,7 @@ onMounted(async () => {
 })
 
 watch(
-  [filters, query, sort, page, pageSize, zoom],
+  [filters, query, sort, page, pageSize, zoom, view, flatSort, flatShown],
   () => saveState(),
   { deep: true }
 )
@@ -606,6 +747,49 @@ onBeforeUnmount(() => {
 }
 .tb-zoom { display: inline-flex; align-items: center; gap: var(--m-space-2); color: var(--fg-dim); }
 .tb-zoom input { width: 74px; accent-color: var(--accent); }
+
+.tb-view {
+  display: inline-flex;
+  border: 1px solid var(--line-2);
+  border-radius: var(--m-radius-sm);
+  overflow: hidden;
+}
+.tb-view button {
+  height: 26px;
+  padding: 0 var(--m-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tb-view button + button { border-left: 1px solid var(--line-2); }
+.tb-view button.is-active { background: var(--bg-3); color: var(--accent); }
+
+.flat-note {
+  margin: var(--m-space-3) 0 var(--m-space-2);
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+.flat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--cmin, 224px) * 0.62), 1fr));
+  gap: var(--m-space-1);
+}
+.flat-cell {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  background: var(--bg-3);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.flat-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.flat-cell:hover { outline: 1px solid var(--accent); outline-offset: -1px; }
+.flat-more { display: flex; justify-content: center; padding: var(--m-space-4) 0; }
 
 .ph-chips { display: flex; flex-wrap: wrap; gap: var(--m-space-2); padding: var(--m-space-3) 0 2px; }
 .ph-chip {
