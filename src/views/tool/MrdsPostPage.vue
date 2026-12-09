@@ -31,25 +31,6 @@ const metaText = computed(() => {
     .join(' · ')
 })
 
-/** 保存到视频站的状态：与正文里的 .md-arch 同一套阈值，字段缺省（老数据）时整块不渲染 */
-const mediaState = computed(() => {
-  const s = String((post.value && post.value.mediaState) || '')
-  return ['none', 'queued', 'running', 'done', 'partial', 'failed'].indexOf(s) >= 0 ? s : 'none'
-})
-
-const mediaPercent = computed(() => {
-  const n = Number(post.value && post.value.mediaPercent)
-  return Number.isFinite(n) && n > 0 ? Math.min(100, Math.round(n)) : 0
-})
-
-const mediaText = computed(() => {
-  const s = mediaState.value
-  if (s === 'queued' || s === 'running') return '保存中 ' + mediaPercent.value + '%'
-  if (s === 'done') return '已保存到视频站'
-  if (s === 'partial' || s === 'failed') return '保存未完成'
-  return ''
-})
-
 const crumbs = computed(() => [
   { label: '工具', to: '/' },
   { label: '每日大赛', to: '/tool/mrds' },
@@ -86,7 +67,6 @@ function backToList() {
     <template #desc>
       <span v-if="metaText" class="mp-meta">{{ metaText }}</span>
       <span v-for="t in tags" :key="t" class="mp-tag">#{{ t }}</span>
-      <span v-if="mediaText" class="mp-tag" :class="'mp-arch-' + mediaState">{{ mediaText }}</span>
     </template>
     <MrdsDetail :post-id="postId" standalone @loaded="onLoaded" />
   </ToolLayout>
@@ -127,6 +107,4 @@ function backToList() {
   font-size: 12px;
   line-height: 1.7;
 }
-/* 保存徽标直接套 .mp-tag；已完成那条只降对比度，不引新颜色 */
-.mp-arch-done { border-color: transparent; background: transparent; color: var(--el-text-color-secondary); }
 </style>

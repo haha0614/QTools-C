@@ -102,9 +102,6 @@
             <p class="md-meta">{{ row.category }} · {{ row.publishedAt }} · 源站 id {{ row.sourceId }}</p>
           </template>
 
-          <!-- 保存到视频站的进度徽标：mediaState 为 none/缺省时整块不渲染 -->
-          <p v-if="mediaText && !standalone" class="md-arch" :class="'md-arch-' + mediaState">{{ mediaText }}</p>
-
           <div class="md-content">
             <template v-for="(item, i) in layout" :key="i">
               <p v-if="item.type === 'text'" class="md-p">{{ item.text }}</p>
@@ -161,165 +158,29 @@
 
     <p v-if="toast" class="md-toast">{{ toast }}</p>
 
-    <!-- 保存方式：本地直下 / 存入媒体站（带分级、人物、相册） -->
-    <!-- align-center 垂直居中；draggable 可以拖着走，别挡住后面的正文 -->
-    <el-dialog v-model="saveDialog" title="保存" width="460px" align-center draggable append-to-body>
-      <div v-if="!loggedIn" class="md-save">
-        <p class="md-save-msg">请先登录后再下载或保存</p>
-      </div>
-      <div v-else class="md-save">
-        <label class="md-save-opt" :class="{ on: saveMode === 'local' }">
-          <input v-model="saveMode" type="radio" value="local" />
-          <span>
-            <b>{{ imageOnly ? '保存这张图到本地' : '保存到本地' }}</b>
-            <i>{{ imageOnly ? '浏览器直接下载这一张' : '交给浏览器下载，服务端没有文件时先自动准备' }}</i>
-          </span>
-        </label>
-
-        <label v-if="hasVideo && !imageOnly" class="md-save-opt" :class="{ on: saveMode === 'media-video' }">
-          <input v-model="saveMode" type="radio" value="media-video" />
-          <span>
-            <b>保存视频到媒体站</b>
-            <i>只入库视频本体（图片走下面那条，不一起搬）</i>
-          </span>
-        </label>
-
-        <label v-if="imageOnly" class="md-save-opt" :class="{ on: saveMode === 'media-images' }">
-          <input v-model="saveMode" type="radio" value="media-images" />
-          <span>
-            <b>保存图片到媒体站</b>
-            <i>整册入库，必须选择或新建相册</i>
-          </span>
-        </label>
-
-        <!-- 图片的保存范围放在最上面：本地与入库都需要它 -->
-        <div v-if="imageOnly" class="md-save-form">
-          <label>
-            保存范围
-            <el-radio-group v-model="imageScope" size="small">
-              <el-radio-button label="single">当前这张</el-radio-button>
-              <el-radio-button label="all">全部图片（压缩包）</el-radio-button>
-            </el-radio-group>
-          </label>
-        </div>
-
-        <div v-if="saveMode !== 'local'" class="md-save-form">
-          <label>
-            分级
-            <el-select v-model="mediaForm.rating" size="small" style="width: 100%">
-              <!-- 取值必须用媒体站自己的词表：general / guidance / restricted -->
-              <el-option label="general 大众级" value="general" />
-              <el-option label="guidance 家长指导级" value="guidance" />
-              <el-option label="restricted 限制级" value="restricted" />
-            </el-select>
-          </label>
-          <!-- 人物必填（默认素人），可多人物 + 各自角色，和媒体站管理端的设置弹窗一致 -->
-          <div class="md-save-persons">
-            <span class="md-save-plabel">人物（必填）</span>
-            <div v-for="(p, i) in mediaForm.persons" :key="i" class="md-save-prow">
-              <el-select
-                v-model="p.name"
-                size="small"
-                filterable
-                remote
-                :remote-method="(kw) => onPersonInput(kw, i)"
-                :loading="personLoading"
-                placeholder="搜索人物"
-                class="md-save-pname"
-                @change="(v) => onPickPerson(v, i)"
-              >
-                <el-option v-for="o in personOptions" :key="o.id" :label="o.name" :value="o.name" />
-                <el-option
-                  v-if="personCreateHint(i)"
-                  :value="'__create_person__'"
-                  :label="'＋ 新增人物「' + (personKw[i] || '') + '」'"
-                />
-              </el-select>
-              <el-input v-model="p.role" size="small" placeholder="角色（如 主角/配角）" class="md-save-prole" />
-              <button type="button" class="md-save-pdel" @click="mediaForm.persons.splice(i, 1)">×</button>
-            </div>
-            <button type="button" class="md-save-padd" @click="addPersonRow">+ 添加人物</button>
+    <!-- 下载：未登录只给提示；图片可选「当前这张 / 全部（压缩包）」 -->
+    <el-dialog v-model="saveDialog" :title="imageOnly ? '保存图片' : '下载'" width="420px" align-center draggable append-to-body>
+      <div class="md-save">
+        <template v-if="!loggedIn">
+          <p class="md-save-msg">请先登录后再下载或保存</p>
+        </template>
+        <template v-else>
+          <div v-if="imageOnly" class="md-save-form">
+            <label>
+              保存范围
+              <el-radio-group v-model="imageScope" size="small">
+                <el-radio-button label="single">当前这张</el-radio-button>
+                <el-radio-button label="all">全部图片（压缩包）</el-radio-button>
+              </el-radio-group>
+            </label>
           </div>
-          <label>
-            工作室（选填）
-            <el-select
-              v-model="mediaForm.studio"
-              size="small"
-              filterable
-              clearable
-              remote
-              :remote-method="onStudioInput"
-              placeholder="搜索工作室"
-              @change="onPickStudio"
-            >
-              <el-option v-for="s in studioOptions" :key="s.id" :label="s.name" :value="s.name" />
-              <el-option v-if="studioCreateHint" :value="'__create_studio__'" :label="'＋ 新增工作室「' + studioKw + '」'" />
-            </el-select>
-          </label>
-          <label v-if="saveKind === 'images'">
-            相册（必填，只列出所选人物名下的册）
-            <el-select
-              v-model="mediaForm.album"
-              size="small"
-              filterable
-              remote
-              :remote-method="onAlbumInput"
-              placeholder="搜索相册"
-              @change="onPickAlbum"
-            >
-              <el-option v-for="a in albumOptions" :key="a.id" :label="a.title" :value="a.title" />
-              <el-option v-if="albumCreateHint" :value="'__create_album__'" :label="'＋ 新增相册「' + albumKw + '」'" />
-            </el-select>
-          </label>
-        </div>
-
-        <p v-if="saveMsg" class="md-save-msg">{{ saveMsg }}</p>
+          <p v-if="saveMsg" class="md-save-msg">{{ saveMsg }}</p>
+        </template>
       </div>
       <template #footer>
-        <button type="button" class="md-btn" @click="saveDialog = false">取消</button>
-        <button
-          type="button"
-          class="md-btn md-btn-on"
-          :disabled="saving"
-          @click="saveMode === 'local' ? saveToLocal() : saveToMedia()"
-        >
+        <button type="button" class="md-btn" @click="saveDialog = false">{{ loggedIn ? '取消' : '关闭' }}</button>
+        <button v-if="loggedIn" type="button" class="md-btn md-btn-on" :disabled="saving" @click="saveToLocal()">
           {{ saving ? '处理中…' : '确定' }}
-        </button>
-      </template>
-    </el-dialog>
-
-    <!-- 新增人物 / 相册 / 工作室：字段与管理端对齐，不是一个名字就打发了 -->
-    <el-dialog v-model="createDialog" :title="createTitle" width="420px" append-to-body>
-      <div class="md-create">
-        <label>
-          {{ createKind === 'album' ? '相册名' : (createKind === 'studio' ? '工作室名' : '人物名') }}（必填）
-          <el-input v-model="createForm.name" size="small" />
-        </label>
-        <template v-if="createKind === 'person'">
-          <label>别名
-            <el-input v-model="createForm.alias" size="small" placeholder="别名 / 英文名" />
-          </label>
-          <label>性别
-            <el-select v-model="createForm.gender" size="small" clearable style="width: 100%">
-              <el-option label="女" value="女" />
-              <el-option label="男" value="男" />
-              <el-option label="其他" value="其他" />
-            </el-select>
-          </label>
-          <label>简介
-            <el-input v-model="createForm.note" size="small" type="textarea" :rows="3" />
-          </label>
-        </template>
-        <template v-if="createKind === 'album'">
-          <label>归属人物
-            <el-input :model-value="mediaForm.persons[0] && mediaForm.persons[0].name" size="small" disabled />
-          </label>
-        </template>
-      </div>
-      <template #footer>
-        <button type="button" class="md-btn" @click="createDialog = false">取消</button>
-        <button type="button" class="md-btn md-btn-on" :disabled="creating" @click="submitCreate">
-          {{ creating ? '提交中…' : '创建' }}
         </button>
       </template>
     </el-dialog>
@@ -329,7 +190,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from 'vue'
 import Player from '@/components/player/Player.vue'
-import { fileSource, hlsSource } from '@/components/player/sources/hls'
+import { hlsSource } from '@/components/player/sources/hls'
 import { downloadPlugin } from '@/components/player/plugins/download'
 import { subtitlesPlugin } from '@/components/player/plugins/subtitles'
 import { subtitleStylePlugin } from '@/components/player/plugins/subtitleStyle'
@@ -371,171 +232,12 @@ const downloadLabel = computed(() => {
   return '⬇ 下载入库'
 })
 
-/* ---------------- 保存（本地 / 媒体站）与下载记录 ---------------- */
+/* ---------------- 保存（本地）与下载记录 ---------------- */
 const saveDialog = ref(false)
 /** 单段下载时记录段号（0-based），null = 整条 */
 const saveVideoIndex = ref(null)
-const saveMode = ref('local')
 const saving = ref(false)
 const saveMsg = ref('')
-/** 存入媒体站时要填的参数（媒体站自己的字段） */
-const mediaForm = ref({
-  rating: 'restricted',
-  persons: [{ name: '素人', role: '' }],
-  album: '',
-  studio: ''
-})
-const studioOptions = ref([])
-
-function addPersonRow() {
-  mediaForm.value.persons.push({ name: '', role: '' })
-}
-
-/* ---------- 下拉框第一项：「新增」 ---------- */
-/**
- * 关键点：filterable + remote 的选择器里，输入值**不会**进 v-model，
- * 所以要自己在 remote-method 里把"正在输入什么"记下来，新增项才有名字可用。
- */
-const personKw = ref({})
-const studioKw = ref('')
-const albumKw = ref('')
-
-function onPersonInput(kw, i) {
-  personKw.value = { ...personKw.value, [i]: kw || '' }
-  searchPersons(kw, i)
-}
-
-function onStudioInput(kw) {
-  studioKw.value = kw || ''
-  searchStudios(kw)
-}
-
-function onAlbumInput(kw) {
-  albumKw.value = kw || ''
-  searchAlbums(kw)
-}
-
-/** 输入了、且名单里没有同名项时才出现「新增」 */
-function personCreateHint(i) {
-  const typed = String(personKw.value[i] || '').trim()
-  return typed.length > 0 && !personOptions.value.some((o) => o.name === typed)
-}
-
-const studioCreateHint = computed(() => {
-  const typed = String(studioKw.value || '').trim()
-  return typed.length > 0 && !studioOptions.value.some((s) => s.name === typed)
-})
-
-const albumCreateHint = computed(() => {
-  const typed = String(albumKw.value || '').trim()
-  return typed.length > 0 && !albumOptions.value.some((a) => a.title === typed)
-})
-
-function onPickPerson(v, i) {
-  if (v !== '__create_person__') return
-  const typed = String(personKw.value[i] || '').trim()
-  mediaForm.value.persons[i].name = ''
-  openCreate('person', typed)
-}
-
-function onPickStudio(v) {
-  if (v !== '__create_studio__') return
-  const typed = String(studioKw.value || '').trim()
-  mediaForm.value.studio = ''
-  openCreate('studio', typed)
-}
-
-function onPickAlbum(v) {
-  if (v !== '__create_album__') return
-  const typed = String(albumKw.value || '').trim()
-  mediaForm.value.album = ''
-  openCreate('album', typed)
-}
-
-/* ---------- 新增人物 / 相册 / 工作室 ---------- */
-const createDialog = ref(false)
-const createKind = ref('person')
-const creating = ref(false)
-const createForm = ref({ name: '', alias: '', gender: '', note: '' })
-const createTitle = computed(() => ({ person: '新增人物', album: '新增相册', studio: '新增工作室' }[createKind.value] || '新增'))
-
-function openCreate(kind, presetName) {
-  createKind.value = kind
-  createForm.value = { name: presetName || '', alias: '', gender: '', note: '' }
-  createDialog.value = true
-}
-
-async function submitCreate() {
-  const name = String(createForm.value.name || '').trim()
-  if (!name) {
-    saveMsg.value = '名称必填'
-    return
-  }
-  creating.value = true
-  try {
-    if (createKind.value === 'person') {
-      const res = unwrap(await request({
-        url: '/tool/web/person', method: 'post', silent: true, headers: ownerHeaders(),
-        data: { name, alias: createForm.value.alias, gender: createForm.value.gender, note: createForm.value.note }
-      })) || {}
-      if (!res.ok) throw new Error(res.message || '新增失败')
-      await searchPersons(name)
-      if (mediaForm.value.persons.length) mediaForm.value.persons[0].name = name
-      await searchAlbums('', name)
-    } else if (createKind.value === 'album') {
-      const res = unwrap(await request({
-        url: '/tool/web/album', method: 'post', silent: true, headers: ownerHeaders(),
-        data: { title: name, person: mediaForm.value.persons[0] && mediaForm.value.persons[0].name }
-      })) || {}
-      if (!res.ok) throw new Error(res.message || '新增失败')
-      await searchAlbums(name, mediaForm.value.persons[0] && mediaForm.value.persons[0].name)
-      mediaForm.value.album = name
-    } else {
-      const res = unwrap(await request({
-        url: '/tool/web/studio', method: 'post', silent: true, headers: ownerHeaders(), data: { name }
-      })) || {}
-      if (!res.ok) throw new Error(res.message || '新增失败')
-      await searchStudios(name)
-      mediaForm.value.studio = name
-    }
-    createDialog.value = false
-    saveMsg.value = '已创建：' + name
-  } catch (err) {
-    saveMsg.value = '创建失败：' + ((err && err.message) || err)
-  } finally {
-    creating.value = false
-  }
-}
-
-async function searchStudios(kw) {
-  try {
-    const data = unwrap(await request({
-      url: '/tool/web/studios', method: 'get', silent: true,
-      headers: ownerHeaders(), params: { q: kw || undefined }
-    })) || {}
-    studioOptions.value = Array.isArray(data.rows) ? data.rows : []
-  } catch (err) {
-    studioOptions.value = []
-  }
-}
-/** 保存的是视频还是图片集：两者互斥，不混在一起搬 */
-const saveKind = computed(() => (saveMode.value === 'media-images' ? 'images' : 'video'))
-const hasVideo = computed(() => Number((row.value && row.value.videoCount) || 0) > 0)
-const hasImages = computed(() => Number((row.value && row.value.imageCount) || 0) > 0)
-const albumOptions = ref([])
-
-async function searchAlbums(kw, person) {
-  try {
-    const who = person === undefined ? (mediaForm.value.persons[0] && mediaForm.value.persons[0].name) : person
-    const data = unwrap(await request({
-      url: '/tool/web/albums', method: 'get', silent: true,
-      headers: ownerHeaders(), params: { q: kw || undefined, person: who || undefined }
-    })) || {}
-    albumOptions.value = Array.isArray(data.rows) ? data.rows : []
-  } catch (err) {
-    albumOptions.value = []
-  }
-}
 
 /* ---------- 图片灯箱 ---------- */
 /** 全部图片（跨 block 拍平），供左右切换 */
@@ -648,8 +350,6 @@ function notifySaved(text) {
   toastTimer = setTimeout(() => { toast.value = '' }, 2600)
 }
 
-/** 是否站长：只有站长会看到「保存到哪里」的选择，普通用户直接下载 */
-const isOwner = ref(false)
 const loggedIn = ref(false)
 
 async function loadCapabilities() {
@@ -658,49 +358,9 @@ async function loadCapabilities() {
       url: '/tool/web/capabilities', method: 'get', silent: true,
       headers: ownerHeaders()
     })) || {}
-    isOwner.value = Boolean(caps.owner)
     loggedIn.value = Boolean(caps.loggedIn)
   } catch (err) {
-    isOwner.value = false
-  }
-}
-
-/** 人物候选（站长保存时选人物用） */
-const personOptions = ref([])
-const personLoading = ref(false)
-
-async function searchPersons(kw) {
-  personLoading.value = true
-  try {
-    const data = unwrap(await request({
-      url: '/tool/web/persons', method: 'get', silent: true,
-      headers: ownerHeaders(), params: { q: kw || undefined }
-    })) || {}
-    personOptions.value = Array.isArray(data.rows) ? data.rows : []
-  } catch (err) {
-    personOptions.value = []
-  } finally {
-    personLoading.value = false
-  }
-}
-
-async function createPerson() {
-  const name = (mediaForm.value.person || '').trim()
-  if (!name) return
-  try {
-    const res = unwrap(await request({
-      url: '/tool/web/person', method: 'post', silent: true,
-      headers: ownerHeaders(), data: { name }
-    })) || {}
-    if (!res.ok) {
-      saveMsg.value = res.message || '新增人物失败'
-      return
-    }
-    await searchPersons(name)
-    mediaForm.value.person = res.person && res.person.name ? res.person.name : name
-    saveMsg.value = res.exist ? '人物已存在，已为你选中' : '已新增人物：' + name
-  } catch (err) {
-    saveMsg.value = '新增人物失败：' + ((err && err.message) || '')
+    loggedIn.value = false
   }
 }
 
@@ -719,24 +379,16 @@ function openImageSave(url) {
   }
   singleImage.value = url
   imageScope.value = 'single'
-  saveMode.value = 'local'
-  mediaForm.value.persons = [{ name: '素人', role: '' }]
-  searchPersons('')
-  searchStudios('')
-  searchAlbums('')
   saveDialog.value = true
 }
 
 /** 打开保存对话框；index 为 null 表示整条（批量） */
 async function openSaveDialogFor(index) {
   saveVideoIndex.value = index
-  openSaveDialog()
-  if (index != null && videoCount.value > 1) {
-    // 单段下载默认落在"保存到本地"，媒体站入库仍按整条走
-    saveMode.value = 'local'
-  }
+  await openSaveDialog()
 }
 
+/** 视频/整条：登录后直接交给浏览器下载；未登录才弹提示框 */
 async function openSaveDialog() {
   singleImage.value = ''
   saveMsg.value = ''
@@ -747,17 +399,7 @@ async function openSaveDialog() {
     saveDialog.value = true
     return
   }
-  if (!isOwner.value) {
-    // 已登录但不是站长：不给选择，直接走浏览器下载
-    saveMode.value = 'local'
-    await saveToLocal()
-    return
-  }
-  saveMode.value = hasVideo.value ? 'media-video' : 'media-images'
-  searchPersons('')
-  searchStudios('')
-  if (hasImages.value || singleImage.value) searchAlbums('', mediaForm.value.persons[0].name)
-  saveDialog.value = true
+  await saveToLocal()
 }
 
 /** 服务端把文件准备好（入队下载），完成后返回 true */
@@ -837,60 +479,6 @@ async function saveToLocal() {
   }
 }
 
-/** 方式二：保存到媒体站——准备文件 + 记录参数，等待入库 */
-async function saveToMedia() {
-  const id = row.value && row.value.id
-  if (!id || saving.value) return
-  saving.value = true
-  saveMsg.value = ''
-  let recId = null
-  try {
-    const rec = await request({
-      url: '/tool/web/download-record', method: 'post', silent: true,
-      data: { postId: id, mode: 'media', params: JSON.stringify(mediaForm.value) }
-    })
-    recId = (unwrap(rec) || {}).id
-    // 只有"保存视频"才需要服务端先把视频下好；
-    // 保存图片只涉及图集（抓详情时已经落在服务端），不该触发 ffmpeg 拉 HLS。
-    if (saveKind.value === 'video') {
-      await ensureServerFile(id)
-    }
-    saveMsg.value = '正在搬入媒体库…'
-    if (saveKind.value === 'images' && !String(mediaForm.value.album || '').trim()) {
-      throw new Error('保存图片必须选择或新建相册')
-    }
-    const persons = mediaForm.value.persons.filter((p) => String(p.name || '').trim())
-    if (!persons.length) {
-      throw new Error('人物是必填项（默认「素人」）')
-    }
-    const res = unwrap(await request({
-      url: '/tool/web/save-media', method: 'post', silent: true,
-      headers: ownerHeaders(),
-      data: {
-        postId: id,
-        recordId: recId,
-        kind: saveKind.value,
-        // 只存当前这张时，把文件名带上（后端只搬这一个文件）
-        imageFile: saveKind.value === 'images' && imageScope.value === 'single' && singleImage.value
-          ? (singleImage.value.split('/').pop() || '')
-          : '',
-        params: { ...mediaForm.value, persons }
-      }
-    })) || {}
-    if (!res.ok) throw new Error(res.message || '导入失败')
-    // 提交成功立刻收起弹窗，进度交给列表右下角的「下载记录」
-    saveDialog.value = false
-    notifySaved('已提交入库，进度见右下角「下载记录」')
-  } catch (err) {
-    if (recId) {
-      await request({ url: '/tool/web/download-record-update', method: 'post', silent: true, data: { id: recId, state: 'error', error: String(err.message || err) } }).catch(() => {})
-    }
-    saveMsg.value = '失败：' + ((err && err.message) || err)
-  } finally {
-    saving.value = false
-  }
-}
-
 /** 触发入库并按状态轮询；完成后本地文件优先播放，不再依赖签名 */
 async function startDownload() {
   const id = row.value && row.value.id
@@ -932,25 +520,11 @@ const videoCount = computed(() => {
   return Number(row.value && row.value.videoCount) || 0
 })
 
-/**
- * 每个视频的播放地址：保存完成且段数对得上时用后端给的本地文件，
- * 否则逐条走代理（i=序号），源站签名过期也不影响我们。
- */
-/** 整组本地文件：只有 streams 段数与帖子段数完全一致才采用（部分失败时后端只给前几段） */
-const mediaFiles = computed(() => {
-  const n = videoCount.value
-  const w = row.value && row.value.mediaWork
-  const files = w ? w.streams : null
-  return Array.isArray(files) && files.length === n ? files : null
-})
-
+/** 每段播放地址：逐条走 HLS 代理（i=序号），源站签名过期也不影响我们 */
 const videoUrls = computed(() => {
   const id = row.value && row.value.id
   const n = videoCount.value
   if (!id || n < 1) return []
-  // 保存完成：后端按段序给出真实存在的本地文件（第 i 项就是第 i 段）
-  if (mediaFiles.value) return mediaFiles.value.slice()
-  // 否则逐条走代理（i=序号），源站签名过期也不影响我们
   return Array.from({ length: n }, (_, i) => '/api/tool/web/hls/' + id + '/playlist.m3u8?i=' + i)
 })
 
@@ -1057,7 +631,7 @@ function onMeta(i, e) {
 /* ---------- 双语字幕：能力注入（T9 配合）+ 生成入口（T10） ---------- */
 
 /**
- * 每段一个**稳定的**能力对象：hlsSource/fileSource 是引用保存 opts.capabilities
+ * 每段一个**稳定的**能力对象：hlsSource 是引用保存 opts.capabilities
  * （sources/hls.js:16、:84），所以之后往 subtitles 里 splice 会直接触发插件 watch，
  * 不需要换 source 对象，也就不会重载流（交接文档 §12.1：禁止用 :key 重建播放器）。
  * 用普通对象当索引表（不是 reactive），免得字幕变化把 playerSources 整个重算。
@@ -1206,73 +780,10 @@ watch([() => row.value && row.value.id, () => videoUrls.value.length], ([id]) =>
   for (let i = 0; i < videoUrls.value.length; i++) void loadSub(i)
 }, { immediate: true })
 
-/** 播放源：整组本地文件走 fileSource（/api/media/file 支持 Range 206），否则每段走 HLS 代理清单 */
-const playerSources = computed(() => {
-  const files = mediaFiles.value
-  // capabilities 传的是稳定引用：字幕后到时就地改它，播放器不用重建
-  if (files) return files.map((u, i) => fileSource(u, { capabilities: capsFor(i) }))
-  return videoUrls.value.map((u, i) => hlsSource(u, { capabilities: capsFor(i) }))
-})
-
-/** 保存到视频站的状态：老数据没有该字段 → none（不显示徽标） */
-const mediaState = computed(() => {
-  const s = String((row.value && row.value.mediaState) || '')
-  return ['none', 'queued', 'running', 'done', 'partial', 'failed'].indexOf(s) >= 0 ? s : 'none'
-})
-
-const mediaPercent = computed(() => {
-  const n = Number(row.value && row.value.mediaPercent)
-  return Number.isFinite(n) && n > 0 ? Math.min(100, Math.round(n)) : 0
-})
-
-/** 保存徽标文案；空串 = 不渲染 */
-const mediaText = computed(() => {
-  const s = mediaState.value
-  if (s === 'queued' || s === 'running') return '保存中 ' + mediaPercent.value + '%'
-  if (s === 'done') return '已保存到视频站'
-  if (s === 'partial' || s === 'failed') return '保存未完成'
-  return ''
-})
-
-/**
- * 保存进度跟拍：queued/running 时每 5 秒重取一次详情（与 ensureDetail 同一套「请求 → 覆盖 row → emit」写法），
- * 变成 done/partial/failed/none 就停；已经有一个定时器时不重复开第二个。
- * 每次覆盖 row 后 playback 的 url 字符串不变，播放器不会因为跟拍重启。
- */
-let mediaPollTimer = null
-
-function stopMediaPoll() {
-  if (mediaPollTimer) {
-    clearInterval(mediaPollTimer)
-    mediaPollTimer = null
-  }
-}
-
-function ensureMediaPoll() {
-  const s = mediaState.value
-  const id = row.value && row.value.id
-  if ((s !== 'queued' && s !== 'running') || !id) {
-    stopMediaPoll()
-    return
-  }
-  if (mediaPollTimer) return
-  mediaPollTimer = setInterval(async () => {
-    try {
-      const data = unwrap(await request({ url: '/tool/web/post/' + id, method: 'get', silent: true }))
-      if (data && data.title) {
-        row.value = data
-        emit('loaded', data)
-      }
-    } catch (err) {
-      /* 单拍失败不打断，下一拍再试 */
-    }
-    // 只按状态收尾：覆盖 row 后 mediaState 已是最新值，done/partial/failed/none 一律停
-    if (mediaState.value !== 'queued' && mediaState.value !== 'running') stopMediaPoll()
-  }, 5000)
-}
-
-// 排队中途打开页面、或保存过程在页面开着的时候结束，都由这里接管定时器
-watch([mediaState, () => (row.value && row.value.id)], ensureMediaPoll)
+/** 播放源：逐段走 HLS 代理清单；capabilities 传稳定引用，字幕后到时不重建播放器 */
+const playerSources = computed(() =>
+  videoUrls.value.map((u, i) => hlsSource(u, { capabilities: capsFor(i) }))
+)
 
 /** 缓冲期间显示的封面：卡片封面 → 图集第一张（都没有就显示黑底） */
 const coverSrc = computed(() => {
@@ -1427,7 +938,6 @@ function showFirstFrame(e) {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onLbKey)
-  stopMediaPoll()
   stopAllSubPolls()
   if (detailPollTimer) {
     clearInterval(detailPollTimer)
@@ -1530,25 +1040,11 @@ watch(() => [props.postId, props.post], load)
 .md-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .md-tag { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; background: var(--el-fill-color-light); color: var(--el-text-color-regular); }
 .md-meta { margin: 8px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
-/* 保存徽标：沿用 .md-tag 的胶囊外观；已完成那条降成低对比度小字，不抢标题 */
-.md-arch { display: inline-block; margin: 8px 0 0; padding: 2px 9px; border-radius: 999px; background: var(--el-fill-color-light); color: var(--el-text-color-regular); font-size: 11.5px; line-height: 1.7; }
-.md-arch-done { padding: 0; background: transparent; color: var(--el-text-color-secondary); }
 
 .md-content { margin-top: 16px; }
 .md-p { margin: 0 0 12px; line-height: 1.85; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
 
 /* 图片墙：多列瀑布流，保持原始比例不裁切（源站图多为 800×1200 竖版） */
-.md-save-persons { display: flex; flex-direction: column; gap: 6px; }
-.md-save-plabel { font-size: 12.5px; }
-.md-save-prow { display: flex; gap: 6px; align-items: center; }
-.md-save-pname { flex: 1 1 auto; min-width: 0; }
-.md-save-prole { flex: 0 0 42%; }
-.md-save-pdel { border: 0; background: transparent; color: var(--el-color-danger); cursor: pointer; font-size: 14px; }
-.md-save-paddrow { display: flex; gap: 8px; }
-.md-save-addbtn { align-self: flex-start; margin-bottom: 4px; }
-.md-create { display: flex; flex-direction: column; gap: 8px; }
-.md-create label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
-.md-save-padd { align-self: flex-start; padding: 2px 10px; font-size: 12px; border-radius: 999px; border: 1px dashed var(--el-border-color); background: transparent; color: var(--el-text-color-regular); cursor: pointer; }
 .md-gcell { position: relative; }
 .md-gdl { position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; display: none; place-items: center; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.62); color: #fff; font-size: 13px; cursor: pointer; }
 .md-gcell:hover .md-gdl { display: grid; }
@@ -1566,11 +1062,6 @@ watch(() => [props.postId, props.post], load)
 .md-lb-tools button { border: 1px solid rgba(255,255,255,.28); background: transparent; color: #fff; border-radius: 8px; padding: 2px 10px; cursor: pointer; font-size: 12.5px; }
 .md-toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 4000; margin: 0; padding: 8px 16px; border-radius: 999px; background: rgba(20,22,26,.9); color: #fff; font-size: 12.5px; border: 1px solid var(--el-border-color); }
 .md-save { display: flex; flex-direction: column; gap: 10px; }
-.md-save-opt { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--el-border-color); border-radius: 8px; cursor: pointer; }
-.md-save-opt.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.md-save-opt span { display: flex; flex-direction: column; gap: 2px; }
-.md-save-opt b { font-size: 13.5px; }
-.md-save-opt i { font-style: normal; font-size: 12px; color: var(--el-text-color-secondary); }
 .md-save-form { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
 .md-save-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .md-save-msg { margin: 0; font-size: 12.5px; color: var(--el-color-primary); }
@@ -1595,7 +1086,6 @@ watch(() => [props.postId, props.post], load)
   .md-title { order: 1; }
   .md-tags { order: 2; }
   .md-meta { order: 3; }
-  .md-arch { order: 3; }
   .md-side { order: 4; }
   .md-content { order: 5; }
   .md-side { position: static; flex: 1 1 auto; width: 100%; }
