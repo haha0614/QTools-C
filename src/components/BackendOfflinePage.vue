@@ -1,6 +1,6 @@
 <!--
   BackendOfflinePage.vue —— 在线服务页的离线占位页
-  用途：offline 状态下落在 /media、/media/photos、/media/persons、/me、/login 等在线页时，
+  用途：offline 状态下落在 /me、/login、/tool/mrds 等在线页时，
         用它替代真正的页面内容 —— 说明 + 重试 + 回首页，而不是白屏或者一屏 "接口失败"。
   边界：只读展示；重试与跳转由 AppShell 通过事件处理。
 -->

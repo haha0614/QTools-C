@@ -1,9 +1,9 @@
 <!--
   AppShell.vue —— 全站唯一外壳（所有前台路由的父级布局）
-  用途：取代原先散落在各页面里的 <AppHeader />，为首页 / 工具页 / 媒体站 / 账号页提供同一套骨架：
+  用途：取代原先散落在各页面里的 <AppHeader />，为首页 / 工具页 / 每日大赛 / 账号页提供同一套骨架：
         左侧可折叠导航栏 + 右侧 <router-view /> 内容区，移动端切换为「紧凑条 + 全高抽屉」。
   职责边界：本组件只管「框架」（导航、折叠、抽屉、内容留白），不承载任何页面业务逻辑；
-            页面主题变量仍由各页面自己负责（媒体页根节点的 .media-scope 未变）。
+            页面主题变量仍由各页面自己负责（统一走 styles/variables.scss 的 --qt-*）。
 
   折叠手柄（复刻 30aitool 的交互）：
     1) 分割线两侧有一条 22px 宽的竖直透明热区（.qt-rail__hotzone：栏内 12px + 栏外 10px，跨在分割线上），
@@ -28,7 +28,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 // 图标按名显式导入（本项目没有 unplugin-auto-import，模板里不能凭空出现组件名）
-import { Film, House, Menu, Moon, Picture, Setting, Sunny, User, UserFilled, VideoPlay } from '@element-plus/icons-vue'
+import { Film, House, Menu, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue'
 // P5.70：全局登录悬浮窗（全站只挂这一次）+ 它的开关单例
 import AuthLoginDialog from '@/components/AuthLoginDialog.vue'
@@ -191,24 +191,10 @@ const NAV_GROUPS = [
       // 它不属于「媒体库」（那是本地盘），但同样是长时间浏览的场景，所以放在工具组末尾。
       { to: '/tool/mrds', label: '每日大赛', icon: Film, online: true }
     ]
-  },
-  {
-    title: '媒体',
-    // online: true —— 这些入口的数据全部来自后端，后端 offline 时整项禁用（P5.77）
-    items: [
-      // P4.3：/media 只做精确匹配（exact），否则它会把 /media/photos、/media/persons 一起点亮
-      { to: '/media', label: '视频库', icon: VideoPlay, exact: true, online: true },
-      { to: '/media/photos', label: '图片站', icon: Picture, online: true },
-      // 人物墙（P3-B）：/media/person/:id 也走这条高亮（P4.3 起由 also 显式声明，不再靠 /media 前缀兜底）
-      { to: '/media/persons', label: '人物', icon: UserFilled, also: ['/media/person'], online: true },
-      // 播放列表（P5.46）：不再是独立页面，改为「展开/聚焦筛选」的动作项 ——
-      // 在视频库就直接打开播放列表下拉，不在就跳过去再打开（item.action 让它在任何路径都不高亮）
-
-    ]
   }
 ]
 
-// 当前路径归一化：去掉结尾多余斜杠（/media/ → /media），根路径保持 '/'
+// 当前路径归一化：去掉结尾多余斜杠（/tools/ → /tools），根路径保持 '/'
 const normalizedPath = computed(() => {
   const path = (route.path || '/').replace(/\/+$/, '')
   return path === '' ? '/' : path
@@ -228,24 +214,6 @@ function isActive(item) {
  */
 function isNavLocked(item) {
   return Boolean(item && item.online) && backendOffline.value
-}
-
-/**
- * 动作项点击（P5.46）：item.action = 'playlist-filter' → 视频库打开播放列表筛选下拉。
- * 为什么不直接 RouterLink 到 /media：那样只是「回到视频库」，不会把下拉弹出来，
- * 用户还得自己再点一次。这里带一次性参数 ?plf=<token>，视频库消费后立刻从地址栏抹掉；
- * token 取时间戳，因此「已经在 /media 上重复点击」也能每次都触发。
- * 已在视频库时保留当前 hash（筛选 / 排序 / 播放深链都不能被这次点击清掉）。
- */
-function onNavClick(item, ev) {
-  if (!item || !item.action) return
-  if (ev) ev.preventDefault()
-  if (drawerOpen.value) closeDrawer()
-  if (item.action === 'playlist-filter') {
-    const q = Object.assign({}, route.query, { plf: String(Date.now()) })
-    const hash = normalizedPath.value === '/media' ? window.location.hash || undefined : undefined
-    router.push({ path: '/media', query: q, hash }).catch(() => {})
-  }
 }
 
 // 底部个人入口：已登录是「个人中心」链接；未登录不是链接，而是一个「打开登录悬浮窗」的按钮
@@ -318,7 +286,7 @@ const showPageTitle = computed(() => Boolean(pageTitle.value) && pageTitle.value
 // 媒体页需要贴边全宽：由路由 meta.bleed 取消内容区左右留白
 const isBleed = computed(() => Boolean(route.meta && route.meta.bleed))
 
-// 当前路由是否需要后端在线（router meta.online：媒体站四页 / 个人中心 / 登录 / 注册）
+// 当前路由是否需要后端在线（router meta.online：个人中心 / 登录 / 注册 / 每日大赛）
 const routeNeedsBackend = computed(() => Boolean(route.meta && route.meta.online))
 // offline 且当前就在在线页 → 用占位页替代页面内容（不白屏、不刷一屏接口报错）
 const showOfflinePage = computed(() => routeNeedsBackend.value && backendOffline.value)
@@ -423,7 +391,7 @@ onBeforeUnmount(() => {
         <div v-for="group in NAV_GROUPS" :key="group.title" class="qt-rail__group">
           <!-- 分组标题：小号灰字，收起态隐藏 -->
           <p class="qt-rail__group-title">{{ group.title }}</p>
-          <template v-for="item in group.items" :key="item.to + (item.action || '')">
+          <template v-for="item in group.items" :key="item.to">
             <!-- 在线服务 + 后端 offline：渲染成真正的 <button disabled>（没有 href，键盘也进不去），
                  title 给出原因；图标与文字位置保持不变，解锁时不会跳动 -->
             <button
@@ -445,8 +413,6 @@ onBeforeUnmount(() => {
               :class="{ 'is-active': isActive(item) }"
               :to="item.to"
               :title="item.label"
-              :data-nav-action="item.action || undefined"
-              @click="onNavClick(item, $event)"
             >
               <el-icon class="qt-rail__icon" :size="18"><component :is="item.icon" /></el-icon>
               <span class="qt-rail__label">{{ item.label }}</span>

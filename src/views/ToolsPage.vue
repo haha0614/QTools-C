@@ -66,17 +66,7 @@ const FALLBACK_TOOLS = [
     category: 'security',
     sort: 3
   },
-  {
-    // 媒体站是 /media 下的独立页面（静态页与 SPA 都可直达），标记 external 后整页跳转
-    id: 4,
-    toolName: '媒体站',
-    toolDesc: '视频与图片库：卡片墙、相册分组、收藏与断点续播',
-    toolRoute: '/media',
-    icon: 'VideoCamera',
-    category: 'media',
-    sort: 100,
-    external: true
-  },
+
   {
     id: 5,
     toolName: '时间戳转换',
@@ -162,7 +152,15 @@ const normalizeTool = (item) => ({
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
-const normalizeList = (list) => list.map(normalizeTool).sort((a, b) => (a.sort || 0) - (b.sort || 0))
+// 媒体站已从本站迁到 QMedia（8094）：后端 tool_info 仍会下发 /media 入口，这里整条滤掉，
+// 否则卡片点进兜底路由回首页。首页 Home.vue 有同一口径的 isMediaRoute。
+const isMediaRoute = (route) => typeof route === 'string' && /^\/(media|v2)(\/|$)/.test(route)
+
+const normalizeList = (list) =>
+  list
+    .filter((item) => !isMediaRoute(item.toolRoute))
+    .map(normalizeTool)
+    .sort((a, b) => (a.sort || 0) - (b.sort || 0))
 
 // ========== 数据加载 ==========
 const fetchTools = async () => {

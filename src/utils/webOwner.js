@@ -22,7 +22,7 @@ export function webOwnerKey() {
   }
 }
 
-/** 站级登录 token（与 api/appAuth.js、useMediaApi 同一个 localStorage 键） */
+/** 站级登录 token（与 api/appAuth.js 同一个 localStorage 键；每日大赛的收藏/已看请求要带上它） */
 const TOKEN_KEY = 'app.token'
 
 function readToken() {

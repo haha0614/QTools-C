@@ -74,17 +74,6 @@ const FALLBACK_TOOLS = [
     sort: 3
   },
   {
-    // 媒体站是 /media 下的独立页面（静态页与 SPA 都可直达），标记 external 后整页跳转
-    id: 4,
-    toolName: '媒体站',
-    toolDesc: '视频与图片库：卡片墙、相册分组、收藏与断点续播',
-    toolRoute: '/media',
-    icon: 'VideoCamera',
-    category: 'media',
-    sort: 100,
-    external: true
-  },
-  {
     id: 5,
     toolName: '时间戳转换',
     toolDesc: 'Unix 时间戳与日期互转，支持时区与偏移量',
@@ -145,15 +134,21 @@ const recentTools = ref([]) // 最近使用：{ id, name, route }
 const toolsSection = ref(null) // 工具索引区，供 Hero 主按钮平滑滚动
 
 // ========== 字段映射 ==========
-// 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页，如 /media/index.html）需要整页跳转
+// 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
-// 分类来源：优先用后端字段；否则按 id 映射；媒体站路由再兜底一次，避免后端 id 变动时归错类
+// 媒体站已迁到 QMedia（默认 8094）：后端 tool_info 里仍可能留着 /media 入口，
+// 这里统一按前缀剔掉，避免卡片点进去只剩一个重定向回首页
+const MEDIA_SITE_URL =
+  import.meta.env.VITE_MEDIA_SITE ||
+  (typeof window !== 'undefined' ? window.location.protocol + '//' + window.location.hostname + ':8094/' : '/')
+const isMediaRoute = (route) => typeof route === 'string' && /^\/(media|v2)(\/|$)/.test(route)
+
+// 分类来源：优先用后端字段；否则按 id 映射
 const resolveCategory = (item) => {
   if (item.category) return item.category
   const byId = CATEGORY_BY_ID[item.id]
   if (byId) return byId
-  if (typeof item.toolRoute === 'string' && item.toolRoute.startsWith('/media')) return 'media'
   return 'other'
 }
 
@@ -173,7 +168,11 @@ const normalizeTool = (item) => ({
 })
 
 // 接口数据即完整列表（按 sort 升序），媒体站等静态页入口也由后台下发
-const normalizeList = (list) => list.map(normalizeTool).sort((a, b) => (a.sort || 0) - (b.sort || 0))
+const normalizeList = (list) =>
+  list
+    .filter((item) => !isMediaRoute(item.toolRoute))
+    .map(normalizeTool)
+    .sort((a, b) => (a.sort || 0) - (b.sort || 0))
 
 // ========== 图标解析 ==========
 // 同名图标组件存在时才返回组件对象，否则返回 null（模板中配合 v-if，避免渲染空白占位）
@@ -317,8 +316,10 @@ const scrollToTools = () => {
   window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' })
 }
 
-// Hero 次按钮：进入媒体站
-const goMedia = () => router.push('/media')
+// Hero 次按钮：进入媒体站（独立部署，整页跳转）
+const goMedia = () => {
+  window.location.href = MEDIA_SITE_URL
+}
 
 // 首次挂载：读最近使用 + 拉工具列表
 onMounted(() => {

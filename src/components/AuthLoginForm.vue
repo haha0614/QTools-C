@@ -15,7 +15,6 @@
 import { ref, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAppAuth } from '@/composables/useAppAuth'
-import { syncAccount } from '@/composables/useMediaApi'
 
 defineProps({
   /** 顶部成功提示（如「注册成功，请登录」），空串不渲染 */
@@ -54,29 +53,6 @@ const errorTextOf = (err) => {
   return (err && err.message) || '登录失败，请稍后重试'
 }
 
-/**
- * 登录成功后的「数据接管」（P5.74）
- *
- * 把本机设备态（localStorage['ms.owner']）的播放列表 / 收藏 / 收藏夹 / 浏览记录并进刚登录的账号，
- * 这样登录那一刻老数据不会「消失」。接口幂等：第二次登录各项统计都是 0，此时不弹 toast（不打扰）。
- * 失败静默：同步没成功不该把用户从「已登录」里拽出来（下次登录再补）。
- */
-const syncAccountData = async () => {
-  try {
-    const res = await syncAccount({ silent: true })
-    // playlistsAdded = 账号下新增的列表个数；playlistsMerged = 同名列表补进新条目的个数
-    // （playlistsMoved 是后端早期字段名，保留兜底，避免前后端版本错位时 toast 少算）
-    const added = Number(res && (res.playlistsAdded != null ? res.playlistsAdded : res.playlistsMoved)) || 0
-    const lists = added + (Number(res && res.playlistsMerged) || 0)
-    const favs = Number(res && res.favoritesAdded) || 0
-    if (lists > 0 || favs > 0) {
-      ElMessage.success(`已同步 ${lists} 个列表 / ${favs} 条收藏到账号`)
-    }
-  } catch {
-    /* 静默：合并失败不影响登录结果 */
-  }
-}
-
 const onSubmit = async () => {
   if (submitting.value) return
   // 前端校验不通过：行内提示，不发请求
@@ -91,8 +67,7 @@ const onSubmit = async () => {
     await doLogin(form.identifier.trim(), form.password)
     // 成功后清掉明文密码：弹窗会被反复打开，不该把上一次的密码留在输入框里
     form.password = ''
-    // 登录态已落盘（token 写进 localStorage）→ 立刻补一次设备数据合并
-    await syncAccountData()
+    // 登录态已落盘（token 写进 localStorage）
     emit('success')
   } catch (err) {
     errorMsg.value = errorTextOf(err)

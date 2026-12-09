@@ -1,136 +1,116 @@
 # QTools 前台用户站（QTools-C）
 
-> 「青兔工具箱」的用户访问站点：纯前端本地运算工具 + 手写媒体站静态页 + 用户端账号，一个 Vite 工程打成一个 `dist/`。
+> 「青兔工具箱」的用户访问站点：纯前端本地运算工具 + 每日大赛内容聚合 + 站级账号，一个 Vite 工程打成一个 `dist/`。
+> **媒体站（视频 / 图片 / 相册 / 人物 / 审核）不在本仓**，已迁到独立仓库 QMedia（Go + Vue，默认端口 `8094`）。
 
 ## 简介
 
-QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依管理后台（QTools-M，端口 `80`）完全分离，由后端（QTools，`8080` 单端口）或 nginx 直接托管构建产物。站点由三块组成：
+QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依管理后台（QTools-M）完全分离，由 nginx 直接托管构建产物（`tools/nginx` 的 `location /` root 指向本仓 `dist/`）。站点由三块组成：
 
-1. **本地工具（Vue 页面）**——JSON 格式化、文本字数统计、随机密码生成。**全部计算都在浏览器内完成，输入内容不上传任何服务器**：你粘贴的 JSON / 文本、生成的密码只在当前页面内存中处理；工具页向后端只发一次「某工具被访问过」的计数上报（仅上报工具 id，不含任何输入内容）。
-2. **媒体站（`public/media/` 手写静态页）**——视频库、图片相册、我的（收藏/最近播放）三个页面，纯 HTML + 原生 JS，不经 Vue Router 管理，整页跳转访问；数据来自后端 `/api/media/**` 媒体接口。
-3. **用户端账号（Vue 页面）**——注册（开放注册，无需邀请码）、用户名密码登录、我的账号（含「认领本设备的匿名媒体数据」）。账号体系与若依后台**完全隔离**：独立 JWT（不同密钥 / issuer）、独立接口前缀 `/api/app/**`、独立 token 存储键 `app.token`。
+1. **本地工具（Vue 页面）**——JSON 格式化、文本字数统计、随机密码生成、时间戳转换、Base64/URL 编解码、正则测试、Cron 解析、抖音去水印。**计算全在浏览器内完成，输入内容不上传服务器**：工具页向后端只发一次「某工具被访问过」的计数上报（仅工具 id，不含任何输入）。
+2. **每日大赛（内容聚合）**——`/tool/mrds` 列表 + `/tool/mrds/post/:id` 条目深链。承载页是本仓的，内容来自后端聚合接口；条目详情用 `components/player/`（自研播放器 + hls.js）播放。
+3. **站级账号（Vue 页面）**——注册（开放注册）、登录、个人中心 `/me`。账号体系与若依后台**完全隔离**：独立 JWT（不同密钥 / issuer）、独立接口前缀 `/api/app/**`、独立 token 存储键 `app.token`。
 
-其他特性：明暗主题跟随系统 `prefers-color-scheme` 并记住选择；全站中文；手机 / 平板 / 桌面 4 档响应式栅格。
+其他特性：明暗主题跟随系统 `prefers-color-scheme` 并记住选择；全站中文；手机 / 平板 / 桌面多档响应式；全站唯一外壳 `layouts/AppShell.vue`（左侧可折叠导航 + 内容区）。
 
 ## 相关仓库
 
 | 仓库 | 地址 | 说明 |
 | --- | --- | --- |
-| 后端 QTools | https://github.com/haha0614/QTools | Spring Boot 3.5.x + 若依 3.9.x，默认端口 `8080`；同时提供工具列表/埋点接口、`/api/media/**` 媒体接口、`/api/app/**` 用户端账号接口，并托管本仓库的 `dist/` |
-| 前台用户站 QTools-C | https://github.com/haha0614/QTools-C | **本项目**：Vue 3 + Vite，用户访问的工具站 + 媒体站静态页 |
-| 管理后台 QTools-M | https://github.com/haha0614/QTools-M | 若依 Vue3 前端，默认端口 `80`，提供系统管理/监控等后台功能 |
+| 后端 QTools | https://github.com/haha0614/QTools | Spring Boot 3.5.x + 若依 3.9.x，默认端口 `8080`：工具列表/埋点、每日大赛聚合、`/api/app/**` 站级账号、`/api/media/**` 媒体接口 |
+| 前台用户站 QTools-C | https://github.com/haha0614/QTools-C | **本项目**：Vue 3 + Vite，80 端口的工具箱站点 |
+| 媒体站 QMedia | —— | Go 媒体服务（`qmedia.exe`，默认 `8094`）+ 自己的 Vue 前端（`web/dist` 内嵌进二进制），视频 / 图片 / 相册 / 人物 / 审核 / 设置全在这里 |
+| 管理后台 QTools-M | https://github.com/haha0614/QTools-M | 若依 Vue3 前端，`/admin-ui/` 提供系统管理/监控等后台功能 |
 
 ## 功能与路由一览
 
-### Vue 路由（共 7 条，全部懒加载，`src/router/index.js`）
+### Vue 路由（`src/router/index.js`，全部懒加载，AppShell 的子路由）
 
 | 路径 | 组件 | 标题（`meta.title`） | 说明 |
 | --- | --- | --- | --- |
-| `/` | `views/Home.vue` | `APP_INFO.name` | 首页：动态拉取后端工具列表渲染卡片（PC 4 列 / 中等屏 3 列 / 平板 2 列 / 手机 1 列）；「媒体站」入口已由 `tool_info` 下发（可在管理端「工具维护」上下架与排序），`tool_route` 为 `/media/index.html`，点击整页跳转；接口失败时显示「工具加载失败」并回退内置 4 条兜底卡片（含媒体站） |
-| `/tool/json` | `views/tool/JsonFormat.vue` | JSON格式化工具 | 格式化（2 空格缩进）/ 压缩 / 校验 / 清空 / 复制；解析错误在输入框下方红色行内提示，不弹窗、不清空输入 |
-| `/tool/text-count` | `views/tool/TextCount.vue` | 文本字数统计 | 输入即算五项：总字符数（含空格）/ 纯文字字符 / 汉字数量 / 英文单词数 / 总行数；另支持清空、复制、一键去除所有空格与换行 |
-| `/tool/pwd-gen` | `views/tool/PwdGen.vue` | 随机密码生成器 | 长度 4~64（默认 16），大写/小写/数字/符号四类开关；用 `crypto.getRandomValues` + 拒绝采样消除取模偏差 |
-| `/login` | `views/auth/Login.vue` | 登录 | 用户名 + 密码登录；成功跳回 `?redirect=` 指向的站内路径（缺省回首页）；401 凭证错误 / 429 频率限制给行内固定文案 |
-| `/register` | `views/auth/Register.vue` | 注册 | 开放注册（用户名 / 密码 / 确认密码；2026-11-30 起取消邀请码），注册后等待站长审核，通过后才能登录 |
-| `/account` | `views/auth/Account.vue` | 我的账号 | `meta.requiresAuth: true`；展示昵称、用户名、注册时间、最近登录与已绑定身份，提供「认领本设备的媒体数据」与「退出登录」 |
+| `/` | `views/Home.vue` | `APP_INFO.name` | 首页：拉 `GET /api/toolInfo/list` 渲染卡片（分类 chips + 搜索 + 离线/在线分区）；「媒体站 →」按钮整页跳到 `http://<host>:8094/` |
+| `/tools` | `views/ToolsPage.vue` | 全部工具 | 独立的全部工具页：筛选 / 分类 / 排序 / 搜索 |
+| `/tool/json` | `views/tool/JsonFormat.vue` | JSON 格式化 | 格式化（2 空格）/ 压缩 / 校验 / 清空 / 复制；错误行内提示 |
+| `/tool/text-count` | `views/tool/TextCount.vue` | 文本字数统计 | 字符 / 汉字 / 单词 / 行数；一键去空格换行 |
+| `/tool/pwd-gen` | `views/tool/PwdGen.vue` | 随机密码生成 | 长度 4~64，四类字符开关，`crypto.getRandomValues` + 拒绝采样 |
+| `/tool/timestamp` | `views/tool/TimestampTool.vue` | 时间戳转换 | Unix 时间戳与日期互转、时区偏移 |
+| `/tool/codec` | `views/tool/CodecTool.vue` | Base64 / URL 编解码 | 文本与文件互转、HTML 实体 |
+| `/tool/regex` | `views/tool/RegexTool.vue` | 正则测试 | 实时匹配高亮、捕获组、替换预览 |
+| `/tool/cron` | `views/tool/CronTool.vue` | Cron 解析 | 5 字段 cron 推演下一次执行时间 |
+| `/tool/watermark` | `views/tool/WatermarkTool.vue` | 抖音去水印 | 粘贴分享链接取无水印直链（后端请求） |
+| `/tool/mrds` | `views/tool/MrdsTool.vue` | 每日大赛 | 内容聚合列表（日历 + 瀑布流 + 筛选） |
+| `/tool/mrds/post/:id` | `views/tool/MrdsPostPage.vue` | 条目详情 | 与列表弹窗共用 `views/tool/mrds/MrdsDetail.vue`，刷新/分享不丢 |
+| `/me` | `views/AccountPage.vue` | 个人中心 | 昵称/@用户名、角色 chip、注册与最近登录、退出登录 |
+| `/login` | `views/auth/Login.vue` | 登录 | 用户名 + 密码；`?redirect=` 回跳；401/429 行内文案 |
+| `/register` | `views/auth/Register.vue` | 注册 | 开放注册，注册后等站长审核 |
+| `/account` | —— | —— | 重定向到 `/me`（旧书签不失效） |
+| 其它任何路径 | —— | —— | 兜底 `{ path: '/:pathMatch(.*)*', redirect: '/' }` |
 
-守卫与标题：`router.beforeEach` 在首次导航时用 `useAppAuth()` 单例调一次 `fetchMe()` 恢复登录态（无 token 访问 `requiresAuth` 页 → `/login?redirect=<fullPath>`）；`router.afterEach` 用 `meta.title` 设置浏览器标题，缺省回退 `APP_INFO.name`。
+守卫与标题：`router.beforeEach` 在「有 token 且未恢复过」时静默调一次 `fetchMe()`；`router.afterEach` 用 `meta.title` 设置标题，缺省回退 `APP_INFO.name`；`scrollBehavior` 切路由回顶（`restore=1` 与 `window.__mrdsNoScroll` 例外）。
 
-> 媒体库布局原型：`/v2` 是「视觉沿用现站 + 布局学 Stash」的对照站，用独立的顶部导航外壳（`layouts/MediaShell.vue`），不影响 `/media`。已覆盖视频库、视频详情、图片站/相册/图片查看、人物列表/详情；任务总览与实现说明见 [`doc/媒体库v2-总览与实现.md`](doc/媒体库v2-总览与实现.md)，像素级规范见 [`doc/媒体库v2布局规范.md`](doc/媒体库v2布局规范.md)。
+> **媒体站已不在本站**：`/media`、`/media/*`、`/v2`、`/v2/*`、`/v2/admin/*` 全部由兜底路由送回首页（2026-12-09 起）。后端 `tool_info` 里仍可能下发 `/media` 入口，`Home.vue` 与 `ToolsPage.vue` 都用 `isMediaRoute` 正则把它从列表里滤掉，避免卡片点进来又跳回首页。
 
-未开放能力统一置灰并标注「未开放」，点击不发请求：邮箱/手机号登录、邮箱/手机号注册与验证码、绑定邮箱/手机号。
+### 静态页（`public/`，构建时原样进 `dist/`）
 
-### 媒体站静态页（`public/media/`，10 个手写文件，非 Vue 组件）
-
-| 页面 | HTML | 脚本 | 样式 | 说明 |
-| --- | --- | --- | --- | --- |
-| 视频库 | `index.html` | `app.js`（53 KB） | `app.css`（20 KB） | 卡片墙、筛选与时长/分辨率档位统计、断点续播 |
-| 图片站 | `photos.html` | `photo.js`（67 KB） | `photo.css`（17 KB） | 相册分组、册内网格分批插入、缩放与预览 |
-| 我的 | `me.html` | `me.js` | `app.css` | 只读渲染最近播放与收藏，数据与写操作都走共享组件 |
-| 共享个人组件 | —— | `profile.js`（24 KB） | `profile.css`（10 KB） | 三个页面都引入（`<script defer>`）；右上入口 + 浮层/抽屉 + 编辑，是唯一访问 `/api/user` 的前端模块 |
-
-- 媒体站不参与打包：`public/` 下的文件在构建时**原样复制**到 `dist/media/`，由后端（`8080` 单端口，`/media/` 路径）或 nginx 直接托管。
-- 三个页面都通过 `/api/media/**`（`app.js` / `photo.js` / `profile.js` / `me.js` 各自顶部的 `API` / `MEDIA` 常量）调后端媒体接口；身份靠请求头 `X-Ms-Owner`（取 `localStorage['ms.owner']`），跨端口 Cookie 不可靠。
-  P5.74 起 `profile.js` 的 `userHeaders()` 在存在 `localStorage['app.token']` 时还会带 `Authorization: Bearer …`，
-  后端据此把该请求归到账号（`u:<appUserId>`）；没有 token 时就是原来的设备态，行为不变。
-- 这三个页面同样不含任何 Vue 运行时依赖，属于「能独立打开就独立可用」的静态资产。
-
-## 媒体站功能文档（在总仓 `docs/` 下）
-
-以下五篇写的是**用户端可见**的媒体站能力，涉及前后端两侧，统一放在总仓 `docs/`：
-
-| 文档 | 与本仓相关的部分 |
+| 路径 | 说明 |
 | --- | --- |
-| `docs/本地AI-模型与转写.md` | 简介「自动生成 / 音频转写重生成」按钮背后的本机模型，503 时前端如何回退模板 |
-| `docs/作品简介与内容梗概.md` | `VideoMetaPanel.vue` / `SynopsisBatchDialog.vue` 的素材来源提示、两步确认、停止与撤销 |
-| `docs/人物-资料与头像.md` | 人物墙 `personWall.js`（四级头像回退、chip）、`PersonAvatarDialog.vue`（三种 ref + 裁剪） |
-| `docs/播放列表与播放上下文.md` | `PlaylistFilter.vue` / `PlaylistManageDialog.vue` / `playbackContext.js` 的契约与来源优先级 |
-| `docs/运维脚本与故障处理.md` | 站点起停与 502 排查（本仓 build 产物由 nginx / 后端单端口托管） |
+| `public/curation/` | 每日大赛人工策展用的编辑台（`index.html` / `edit.js` / `full.html` / `themes.json` 等），独立于 SPA |
+| `public/favicon.svg`、`public/apple-touch-icon.png` | 站点图标 |
+| `public/ds-check.html` | 设计系统自检页 |
 
-改这几块前先读对应文档的「已知限制」；数字（耗时、请求数、对比度）都是实测值，改代码后请复跑文末的自检命令。
+`public/media/` 的 10 个手写媒体站文件已于 2026-12-09 删除，构建后 `dist/` 只剩 `assets/` 与 `curation/`。
 
 ## 技术栈
 
-| 依赖 | `package.json` 声明 | 本地实测 | 用途 |
-| --- | --- | --- | --- |
-| Vue | `^3.4.0` | 3.5.44 | 视图框架，全部 `<script setup>` |
-| Vue Router | `^4.3.0` | 4.6.4 | 7 条懒加载路由 + `scrollBehavior` 回顶 |
-| Vite | `^5.4.0` | 5.4.21 | 开发服务器与构建 |
-| Element Plus | `^2.7.0` | 2.14.7 | UI 组件库（`main.js` 中全量注册） |
-| @element-plus/icons-vue | `^2.3.1` | 2.3.2 | 图标，`main.js` 全量注册，首页按名字动态取组件 |
-| axios | `^1.7.0` | 1.20.0 | HTTP 请求（工具/埋点走 `utils/request.js`，账号走 `api/appAuth.js` 自带实例） |
-| sass | `^1.77.0` | 1.105.1 | 样式预处理（`scss.api = 'modern'`） |
+| 依赖 | `package.json` 声明 | 用途 |
+| --- | --- | --- |
+| Vue | `^3.4.0` | 视图框架，全部 `<script setup>` |
+| Vue Router | `^4.3.0` | 懒加载路由 + `scrollBehavior` |
+| Vite | `^5.4.0` | 开发服务器与构建 |
+| Element Plus | `^2.7.0` | UI 组件库（`main.js` 全量注册） |
+| @element-plus/icons-vue | `^2.3.1` | 图标，`main.js` 全量注册 |
+| axios | `^1.7.0` | HTTP（工具/埋点走 `utils/request.js`，账号走 `api/appAuth.js` 自带实例） |
+| sass | `^1.77.0` | 样式预处理（`scss.api = 'modern'`） |
 
-> 实测版本取自本地 `node_modules`；`package.json` 用的是 caret 范围。**未安装** pinia / vuex —— 登录态与主题都用模块级 `reactive` 单例实现。
+> **未安装** pinia / vuex —— 登录态与主题都用模块级 `reactive` 单例。播放器用 `hls.js`（`src/vendor/hls.min.js`，非 npm 依赖）。
 
 ## 目录结构
 
 ```
 QTools-C/
-├── index.html                     # HTML 入口（lang=zh-CN；静态 <title> 仅首屏兜底；data: favicon）
+├── index.html                     # HTML 入口（lang=zh-CN；静态 <title> 仅首屏兜底）
 ├── package.json                   # 依赖与脚本 dev / build / preview
-├── package-lock.json              # npm 锁定（随仓库提交）
 ├── vite.config.js                 # @ 别名、5173 端口、/api 代理、sass modern、构建期规避项
 ├── .env.development               # VITE_API_BASE_URL=/api、VITE_PROXY_TARGET=http://localhost:8080
-├── LICENSE                        # MIT
-├── public/
-│   └── media/                     # 媒体站手写静态页（构建时原样进 dist/media/）
-│       ├── index.html  app.js  app.css        # 视频库
-│       ├── photos.html photo.js photo.css     # 图片站
-│       ├── me.html     me.js                  # 我的（复用 app.css）
-│       └── profile.js  profile.css            # 共享个人组件（三页共用）
+├── public/                        # 原样复制进 dist/（curation 策展台、favicon、ds-check）
+├── README.md
 └── src/
-    ├── main.js                    # 入口：Element Plus + 图标全量注册、样式、initTheme()、document.title
+    ├── main.js                    # Element Plus + 图标全量注册、样式、initTheme()、document.title
     ├── App.vue                    # 根组件（<router-view />）
     ├── api/
-    │   ├── appAuth.js             # 用户端账号接口（自建 axios 实例，/app/auth/**）
-    │   └── tool.js                # getToolList / addToolVisit / reportToolVisit（含按路由埋点与兜底）
-    ├── components/                # AppHeader（含账号区）/ AppFooter / ToolHeader / ThemeToggle / AboutDialog
-    ├── composables/
-    │   ├── useAppAuth.js          # 登录态 reactive 单例：token/user + doLogin/doRegister/fetchMe/doLogout/claimDevice
-    │   └── useTheme.js            # 主题单例（useTheme / initTheme）
-    ├── router/
-    │   └── index.js               # 7 条懒加载路由 + 登录守卫 + 标题设置 + scrollBehavior
+    │   ├── appAuth.js             # 站级账号接口（自建 axios 实例，/app/auth/**）
+    │   └── tool.js                # getToolList / addToolVisit / reportToolVisit
+    ├── components/
+    │   ├── AppShell 相关：AuthLoginDialog / AuthLoginForm / AuthRegisterForm / BackendBanner / BackendOfflinePage / BrandMark / ToolCard
+    │   └── player/                # 条目详情用的播放器（Player.vue、plugins/*、sources/hls.js、usePlayerCore.js）
+    ├── composables/               # useAppAuth / useAuthDialog / useBackendHealth / useTheme
+    ├── layouts/
+    │   ├── AppShell.vue           # 全站唯一外壳：左侧导航 + 内容区 + 账号区
+    │   └── ToolLayout.vue         # 工具页统一骨架
+    ├── router/index.js
     ├── styles/                    # index.scss（reset、.qt-container）、variables.scss（--qt-* 主题变量）
-    ├── utils/
-    │   ├── request.js             # 工具/埋点用 axios 实例：baseURL、code!==200 失败、silent 静默开关
-    │   └── constants.js           # APP_INFO / APP_INTRO / FALLBACK_TOOL_IDS
+    ├── utils/                     # request / constants / navActive / serviceCatalog / backendStatus / webOwner / webUserItem / brandMark / scrollLock
     └── views/
-        ├── Home.vue               # 首页工具卡片网格（含本地静态「媒体站」卡片）
-        ├── auth/
-        │   ├── auth-card.scss     # 登录/注册/账号三页共用的卡片样式
-        │   ├── Login.vue
-        │   ├── Register.vue
-        │   └── Account.vue
-        └── tool/
-            ├── JsonFormat.vue
-            ├── TextCount.vue
-            └── PwdGen.vue
+        ├── Home.vue  ToolsPage.vue  AccountPage.vue
+        ├── auth/                  # Login.vue  Register.vue  auth-card.scss
+        └── tool/                  # JsonFormat / TextCount / PwdGen / TimestampTool / CodecTool / RegexTool / CronTool / WatermarkTool
+            ├── MrdsTool.vue  MrdsPostPage.vue
+            └── mrds/              # MrdsCalendar.vue  MrdsDetail.vue
 ```
 
 ## 快速开始
 
-**前置条件**：Node.js 18+（本地实测 Node 24 / npm 11）。后端可选——不启动也能用全部工具页，只影响首页卡片数据、埋点上报、媒体站数据与账号功能。
+**前置条件**：Node.js 18+。后端可选——不启动也能用全部本地工具页，只影响首页卡片数据、埋点、每日大赛与账号。
 
 ```bash
 npm install       # 安装依赖
@@ -141,88 +121,82 @@ npm run preview   # 本地预览构建产物（Vite 默认 4173）
 
 **如何逐页验证**
 
-1. `http://localhost:5173/` —— 应看到工具卡片。卡片数据来自 `GET /api/toolInfo/list`（经 Vite 代理转发到后端）；后端未启动时卡片区显示「工具加载失败」，下方仍渲染 3 条兜底卡片 + 「媒体站」卡片。
-2. `/tool/json`、`/tool/text-count`、`/tool/pwd-gen` —— 直接访问都能打开（前端路由，无需后端）。打开任一工具页会在后端 `tool_visit` 表写入一条访问记录。
-3. `/media/index.html`、`/media/photos.html`、`/media/me.html` —— 媒体站三页，需要后端媒体接口有数据才有内容。
-4. `/login`、`/register` —— 表单可渲染、可做前端校验；真正提交需要后端 `/api/app/auth/**` 可用。
-5. 未登录直接访问 `/account` —— 应被重定向到 `/login?redirect=/account`；登录成功后再回到 `/account`。
+1. `http://localhost:5173/` —— 工具卡片；后端未启动时显示「工具加载失败」并回退内置兜底卡片。
+2. `/tools` —— 全部工具页，分类 / 排序 / 搜索可用。
+3. 任一 `/tool/*` —— 直接访问都能打开（纯前端路由）。
+4. `/login`、`/register` —— 表单可渲染、可做前端校验；提交需要后端 `/api/app/auth/**`。
+5. `/me` —— 未登录显示「未登录 / 普通用户 / 退出登录」态。
+6. `/media`、`/v2/videos`、`/v2/admin/roots` —— 应全部重定向回 `/`（媒体站已迁 8094）。
+7. 媒体站本身：`http://<host>:8094/`（QMedia）。
 
-**生产构建方式**
+**生产构建与部署**
 
-- 统一由**后端仓库**的 `QTools\bin\build-web.bat` 驱动：分别构建 QTools-C（`npm run build`）与 QTools-M（`npm run build:prod`），然后校验 `QTools-C\dist\index.html`、`dist\media\{index.html,app.js,app.css,photos.html,photo.js}` 是否存在（缺文件会打 `[WARN]`，提示先把媒体站文件放到 `QTools-C\public\media`）。
-- 产物 `dist/` 由后端 `qtools.web.userDist` 指向并以 `8080` 单端口托管（`/` 出用户端 SPA、`/media/` 出静态页）；也可以交给 nginx 直接托管静态文件。
-- SPA 使用 `createWebHistory()`，托管侧需把未命中的前端路由回退到 `index.html`。
+- 本仓产物 `dist/` 由 nginx（`E:/111/project/QTools/tools/nginx`）的 `location /` 直接托管；SPA 用 `createWebHistory()`，托管侧需把未命中的前端路由回退到 `index.html`。改 `dist/` 不需要 reload nginx（`index.html` 为 no-cache）。
+- 媒体站是**另一个仓**（QMedia）：`web/dist` 由 `scripts/sync-web.mjs` 内嵌进 `qmedia.exe`，跑在 8094；**不要**再把 QMedia 的 dist 覆盖到本仓 `dist/`（2026-12-08 干过一次，80 端口直接变成媒体站首页，见 HANDOFF §37.97）。
 
 ## 登录态与接口约定
 
 ### 登录态：`src/composables/useAppAuth.js`（模块级 reactive 单例）
 
 ```js
-const { state, doLogin, doRegister, fetchMe, doLogout, claimDevice, clearAuth } = useAppAuth()
+const { state, doLogin, doRegister, fetchMe, doLogout, clearAuth } = useAppAuth()
 // state = { token, user, loading, restored }
 ```
 
-- `state.token` 唯一真源是 `localStorage['app.token']`，`state.user` 缓存于 `localStorage['app.user']`（隐私模式下写入失败会被忽略，内存态照常工作）。
-- `fetchMe()`：刷新后恢复登录态。**静默恢复**——不抛异常、不弹提示；401 触发 `clearAuth()` 清 token 与 user，其它错误保留 token 以便重试。成功后写回用户缓存（含 `identities`）。
-- `doLogin` / `doRegister`：注册接口只保证返回 `{ user }`，若没带 token 会拿刚填的账号再登录一次；`state.loading` 用于按钮防重复提交。
-- `doLogout()`：先调后端撤销会话，失败也只 `console.warn` 然后清本地，保证按钮永远有效。
-- 401 由 api 层通过 `setUnauthorizedHandler(clearAuth)` 钩子广播到单例（用钩子而非直接 import，避免循环依赖），页面层只决定是否跳登录页。
-- 路由守卫：`beforeEach` 中只在「有 token 且 `state.restored` 为 false」时 `await fetchMe()`，即**每次页面加载最多校验一次**；`meta.requiresAuth && !state.token` → `/login?redirect=<fullPath>`。
+- `state.token` 唯一真源是 `localStorage['app.token']`，`state.user` 缓存于 `localStorage['app.user']`。
+- `fetchMe()`：刷新后静默恢复登录态（不抛异常、不弹提示）；401 触发 `clearAuth()`，其它错误保留 token 以便重试。
+- `doLogin` / `doRegister`：`state.loading` 用于按钮防重复提交。
+- `doLogout()`：先调后端撤销会话，失败也只 `console.warn` 然后清本地。
+- 401 由 api 层通过 `setUnauthorizedHandler(clearAuth)` 广播到单例（用钩子避免循环依赖）。
+- 路由守卫：`beforeEach` 中只在「有 token 且 `state.restored` 为 false」时 `await fetchMe()`，即每次页面加载最多校验一次。
+- 2026-12-09 起不再有「媒体编辑策略」联动：`reloadEditPolicy()` 与 `/media/edit-policy` 请求已随媒体站代码一起删除。
 
 ### 两套接口风格并存
 
 | 用途 | axios 实例 | 前缀 | 成功形态 | 失败形态 |
 | --- | --- | --- | --- | --- |
-| 工具列表、访问埋点 | `src/utils/request.js`（超时 10s） | `baseURL = VITE_API_BASE_URL \|\| '/api'`，调用 `/toolInfo/list`、`/toolVisit/add` | 若依 `AjaxResult`：`{ code, msg, data }`，`code === 200` 视为成功，拦截器直接解包为 `data` | `code !== 200` 视为业务失败；非静默请求弹 `msg` 并 reject，静默请求只 reject 不提示；网络类错误按 `silent` 决定是否提示 |
-| 用户端账号 | `src/api/appAuth.js` 自建实例（超时 15s） | `/api/app/auth/**`：`register` / `login` / `logout` / `me` / `claim` | 后端直接返回业务对象（`{ token, expiresIn, user }`、`{ user }`、`{ ok:true }`），拦截器直接给 `data` | 后端返回 4xx/5xx + `{ error }`，拦截器抛「带 `status` 的 Error」交给页面做行内文案；401 额外广播清登录态 |
+| 工具列表、访问埋点、每日大赛 | `src/utils/request.js`（超时 10s） | `baseURL = VITE_API_BASE_URL \|\| '/api'` | 若依 `AjaxResult`：`{ code, msg, data }`，`code === 200` 由拦截器解包为 `data` | `code !== 200` 视为业务失败；非静默请求弹 `msg`，静默只 reject |
+| 站级账号 | `src/api/appAuth.js` 自建实例（超时 15s） | `/api/app/auth/**`：`register` / `login` / `logout` / `me` | 后端直接返回业务对象（`{ token, expiresIn, user }`） | 4xx/5xx + `{ error }`，拦截器抛带 `status` 的 Error；401 广播清登录态 |
 
-`appAuth.js` 还兼容一种历史形态：被安全过滤器拦下时的「HTTP 200 + `{ code, msg }`」包装体——响应体里出现数值 `code` 就按失败处理（正常业务成功体不含数值 `code`）。
+**后端不可用时的表现**（设计行为，不是 bug）：
 
-**后端不可用时的表现**（逐条都是设计行为，不是 bug）：
-
-- 首页：`el-alert` 显示「工具加载失败」，并回退渲染内置 4 条兜底卡片（含媒体站），首页始终可用。
-- 工具页：计算全在前端，**完全不受影响**；埋点 `reportToolVisit` 全程 `silent`，失败只留一条 `console.warn`（先查列表反查 `toolId`，查不到就用 `FALLBACK_TOOL_IDS`：`/tool/json`→1、`/tool/text-count`→2、`/tool/pwd-gen`→3；都没命中则不发请求）。
-- 账号页：有 token 但 `/me` 失败时显示加载失败提示，不清 token；接口 401 才会清登录态并跳 `/login?redirect=/account`。
-- 媒体站：请求失败只影响内容渲染，页面本身照常打开。
+- 首页 / 全部工具：提示「工具加载失败」并回退内置兜底卡片，页面始终可用。
+- 本地工具页：完全不受影响；埋点 `reportToolVisit` 全程 `silent`，失败只留一条 `console.warn`。
+- 每日大赛：列表与详情显示加载失败提示，不阻塞其它页面。
+- 个人中心：有 token 但 `/me` 失败时显示加载失败，不清 token；401 才清并跳 `/login`。
 
 ## 构建注意事项
 
-`vite.config.js` 有四处必须保留的配置，改之前请先读这一节：
+`vite.config.js` 有四处必须保留的配置，改之前先读这一节：
 
-1. **构建期关闭 esbuild 与压缩（`command === 'build'` 时设 `esbuild: false` + `build.minify: false`）**
-   Windows + Node 24 下，esbuild 0.21 在构建结束清理临时目录时会报 `EPERM: Access is denied`（`remove <TEMP>\esbuild-xxx`），导致 `vite build` 在 rendering chunks 之后失败、`dist/` 无产物。规避办法就是构建时不用 esbuild 转译/压缩。
-   **代价：产物未压缩**（`dist` 里主 JS chunk 约 2.7 MB，含 Element Plus 全量组件）。这在本项目可接受：压缩交给服务端实时 gzip —— 后端 `application.yml` 的 `server.compression`（`enabled: true`，mime-types 覆盖 js/css/json/html/svg 等，`min-response-size: 2048`）按 `Accept-Encoding` 压缩响应；若改用 nginx 托管，需要在 nginx 侧开启 `gzip`。`dev` 模式不受此配置影响。
+1. **构建期关闭 esbuild 与压缩（`command === 'build'` 时 `esbuild: false` + `build.minify: false`）**
+   Windows + Node 24 下 esbuild 0.21 清理临时目录会报 `EPERM: Access is denied`，导致 `vite build` 在 rendering chunks 之后失败、`dist/` 无产物。**代价：产物未压缩**（主 JS chunk 约 2.8 MB，Element Plus 全量）。传输体积交给服务端 gzip（后端 `server.compression`；nginx 托管则开 `gzip`）。`dev` 不受影响。
 2. **`server.watch.ignored`（`**/.*.tmpdir/**`、`**/*.tmp`、`**/node_modules/**`、`**/dist/**`）**
-   否则 Windows 上编辑器/工具写文件时产生的临时目录会让 dev server 因 `EBUSY` 直接崩溃（Node 24 + Vite 5/6 实测会整个杀掉进程）。
+   否则 Windows 上临时目录会让 dev server 因 `EBUSY` 直接退出。
 3. **`/api` 代理到 `VITE_PROXY_TARGET`（默认 `http://localhost:8080`）且不做 rewrite**
-   后端接口本身就是 `/api/...`，加 rewrite 会把前缀吃掉导致 404。另外 `css.preprocessorOptions.scss.api = 'modern'` 用于消除 Dart Sass 的 `legacy-js-api is deprecated` 告警（项目只装了 `sass`，未装 `sass-embedded`，所以用 `'modern'` 而非 `'modern-compiler'`）。
+   接口本身带 `/api` 前缀。`css.preprocessorOptions.scss.api = 'modern'` 用于消除 Dart Sass 的 legacy API 告警。
 4. **`index.html` 用 `<link rel="icon" href="data:,">`**
-   内联空 favicon，避免浏览器请求 `/favicon.ico` 得到 404（开发者工具 Network 面板一直飘红）。媒体站的三个 HTML 也各自带了同样的声明。
+   避免 `/favicon.ico` 404（真实图标见 `public/favicon.svg`）。
 
 ## 自定义站点信息
 
-站点名、副标题与版权有且只有一个来源：`src/utils/constants.js` 的 `APP_INFO`（`name` / `slogan` / `copyright`，第 11-18 行）。页头 Logo、页脚、关于本站弹窗、浏览器标签页标题都从它取值；`APP_INTRO`（第 21 行）也已用它拼好，改一处即全站生效。
+站点名、副标题与版权只有一个来源：`src/utils/constants.js` 的 `APP_INFO`（`name` / `slogan` / `copyright`）。页头 Logo、页脚、关于本站弹窗、标签页标题都从它取值；`APP_INTRO` 也已用它拼好。
 
-- `index.html` 的静态 `<title>` 只是首屏兜底，应用启动后会被 `APP_INFO.name` 覆盖（`src/router/index.js:87-89`）。
-- 媒体站是**手写静态页**（`public/media/` 下 10 个文件，不经 Vue 构建）：`index.html` / `photos.html` / `me.html` 各自的 `<title>`、文案与样式都要单独改，不归 `APP_INFO` 管。
-- 改完 `public/media/` 里的 JS/CSS 记得递增 HTML 中的 `?v=` 版本号（当前 `20261022b`），否则浏览器可能仍在用缓存里的旧文件。
-- 品牌色改 `src/styles/variables.scss` 的 `--qt-*` 全局变量（`:root` 在第 7 行、`--qt-primary` 在第 14 行），组件内一律通过 `var(--qt-*)` 取值。
-
-端到端的改造顺序（工具列表、媒体内容、部署）见 **[自定义与迁移指南](../QTools/doc/自定义与迁移指南.md)**。
+- `index.html` 的静态 `<title>` 只是首屏兜底，启动后被 `APP_INFO.name` 覆盖。
+- 品牌色改 `src/styles/variables.scss` 的 `--qt-*` 全局变量，组件内一律 `var(--qt-*)`。
+- 媒体站的外观与文案在 QMedia 仓，不在本仓。
 
 ## 常见问题
 
-- **后端没启动，首页显示「工具加载失败」、只有 3 张卡片？** 正常行为：列表请求失败后回退内置兜底数据，首页保持可用。开发环境下确认后端已起在 `8080`，或检查 `.env.development` 里 `VITE_PROXY_TARGET` 是否指向正确的后端地址。
-- **`npm run dev` 跑一会儿就崩，报 `EBUSY`？** Windows 上编辑器/同步盘/杀软写临时目录触发了文件监听。已在 `vite.config.js` 的 `server.watch.ignored` 忽略 `*.tmp`、`.*.tmpdir` 等路径；如果仍复现，把项目移出同步盘目录，或把出问题的目录追加进该忽略列表。
-- **`vite build` 在 rendering chunks 之后报 `EPERM: Access is denied`？** 就是上文第 1 条的 esbuild 0.21 临时目录清理问题，配置里已经规避；请不要"顺手"把 `esbuild: false` / `minify: false` 删掉，否则构建会重新失败。
-- **浏览器标签页图标报 404？** 已用 `<link rel="icon" href="data:,">` 规避；若要换成真实图标，请放一个静态文件并改成正常 `href`，不要留空 `href`。
-- **构建产物偏大（主 chunk 约 2.7 MB）？** 两个原因叠加：`build.minify: false`（见上）与 `main.js` 里 Element Plus **全量引入** + 图标全量注册。当前由服务端 gzip 兜住传输体积；后续可做的优化（记为 M6 优化项）：按需引入 Element Plus（`unplugin-vue-components` / `unplugin-auto-import` 或手工按组件注册）、图标改为按需注册（首页已支持按名字动态取组件，改白名单即可）、路由级已天然分块，无需额外处理。
-- **控制台出现 Dart Sass 的 `legacy-js-api is deprecated` 告警？** 已通过 `scss.api = 'modern'` 消除。升级到 Vite 6/7 后新版默认使用现代化 API，届时可移除该选项。
-- **`npm install` 打印依赖安装脚本未执行的 warning？** npm 11+ 默认不执行依赖的 install-scripts，退出码仍为 0，开发与构建都不受影响。确需放行可执行 `npm install-scripts approve esbuild`；`@parcel/watcher` 的脚本会走 node-gyp 编译，缺 C++ 构建工具时反而失败，一般不必放行。
-- **5173 端口被占用？** 配置里没有 `strictPort`，Vite 会自动改用下一个可用端口，请以终端打印的地址为准。
-- **媒体站页面 404？** 构建后确认 `dist/media/` 存在（`build-web.bat` 会做这项校验）；直接跑 `npm run dev` 时访问 `/media/index.html` 由 Vite 从 `public/` 直出，不受影响。
+- **点工具卡片回到首页？** 后端 `tool_info` 里可能还有 `/media`、`/v2/*` 这类已迁走的路由。`Home.vue` / `ToolsPage.vue` 的 `isMediaRoute` 会滤掉它们；新增媒体类入口时保持同样口径，或直接把卡片指到 `http://<host>:8094/`。
+- **`/media` 或 `/v2/...` 打开是首页？** 正常：媒体站已迁到 8094，兜底路由把旧地址送回首页。
+- **`npm run dev` 报 `EBUSY`？** 见「构建注意事项」第 2 条；仍复现就把项目移出同步盘目录。
+- **`vite build` 在 rendering chunks 之后报 `EPERM`？** 见第 1 条，别把 `esbuild: false` / `minify: false` 删掉。
+- **构建产物偏大？** `build.minify: false` + Element Plus 全量引入。可做：按需引入组件与图标、路由级已天然分块。
+- **`npm install` 打印依赖安装脚本未执行的 warning？** npm 11+ 默认不跑 install-scripts，退出码 0，不影响开发与构建。
+- **5173 被占用？** 没有 `strictPort`，Vite 自动换下一个可用端口。
 
 ## 许可与致谢
 
-- **许可**：本项目以 **MIT License** 分发，见仓库根目录 `LICENSE`（Copyright © 2026 haha0614）。
-- **致谢**：感谢 [Vue](https://github.com/vuejs/core)、[Vite](https://github.com/vitejs/vite)、[Element Plus](https://github.com/element-plus/element-plus) 与 [若依 RuoYi](https://github.com/yangzongzhuan/RuoYi-Vue) 提供的框架与组件生态。
+- **许可**：MIT，见根目录 `LICENSE`（Copyright © 2026 haha0614）。
+- **致谢**：[Vue](https://github.com/vuejs/core)、[Vite](https://github.com/vitejs/vite)、[Element Plus](https://github.com/element-plus/element-plus)、[hls.js](https://github.com/video-dev/hls.js) 与 [若依 RuoYi](https://github.com/yangzongzhuan/RuoYi-Vue)。

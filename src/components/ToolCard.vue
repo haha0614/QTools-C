@@ -29,7 +29,7 @@ const { isOffline: backendOffline } = useBackendHealth()
 const locked = computed(() => !props.tool.offline && backendOffline.value)
 const badge = computed(() => toolBadgeText(props.tool, locked.value))
 
-// 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页，如 /media/index.html）需要整页跳转
+// 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页，如 :8094 的媒体站、public/curation）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
 // 同名图标组件存在时才返回组件对象，否则返回 null（模板中配合 v-if，避免渲染空白占位）

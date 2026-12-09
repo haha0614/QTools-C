@@ -1,7 +1,8 @@
 import { watch } from 'vue'
 
 /**
- * 埋点插件 —— 媒体站的 `tracker`（useMediaTrack 单例，由页面注入）。
+ * 埋点插件 —— 宿主页面可注入 `tracker`（需实现 openPlaySession / trackPlayStart 等方法）；
+ * 当前只有每日大赛条目详情在用，没注入 tracker 时整块不生效。
  *
  * 口径照旧播放器：
  *   · 打开即 `openPlaySession(id)`（本会话只报一次）
