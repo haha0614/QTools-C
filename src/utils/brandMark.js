@@ -1,7 +1,7 @@
 /**
  * P5.33 品牌图形：Lucide `rabbit`（ISC，v3/icons/lucide/rabbit.svg 原件，路径未改一字）的唯一数据源。
  *
- * 为什么单独抽成模块：正式资产（src/assets/brand/final/*.svg 由 devtools/p533-brand/build.mjs 生成）
+ * 为什么单独抽成模块：正式资产（src/assets/brand/final/*.svg，由已删除的 devtools/p533-brand/build.mjs 生成）
  * 与站内组件（components/BrandMark.vue 内联 currentColor）必须是同一份路径 —— 否则「文件里的图标」
  * 和「页面里的图标」会各改各的，慢慢长成两个 logo。
  *

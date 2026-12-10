@@ -64,7 +64,7 @@
     下方「真实像素放大」用 canvas 先把图标栅格化到它真实的 CSS 像素尺寸，再最近邻放大，用于判断 16px 下的辨识度。
   </p>
   <div class="swatches">
-    <div class="sw"><i style="background:#4C8DFF"></i>--accent <code>#4C8DFF</code>（public/media/app.css:9）</div>
+    <div class="sw"><i style="background:#4C8DFF"></i>--accent <code>#4C8DFF</code>（品牌色，原 public/media/app.css:9，该目录 2026-12-09 已删）</div>
     <div class="sw"><i style="background:#0A1613"></i>墨绿 <code>#0A1613</code>（描边 / 字标）</div>
     <div class="sw"><i style="background:#FF8A5B"></i>暖橙 <code>#FF8A5B</code>（内耳点缀）</div>
     <div class="sw"><i style="background:#111318"></i>--bg <code>#111318</code>（暗底）</div>
@@ -149,7 +149,7 @@
   <section class="panel light">
     <h2>替换 / 集成速查（本轮不落地，只给方案）</h2>
     <p class="note">
-      1. 播放页头部「青」字徽标：<code>src/views/media/video/MediaPlayer.vue</code> 里 <code>.p-brand-badge</code>（{{ brandInitial }}）换成
+      1. 播放页头部「青」字徽标（历史上的 <code>src/views/media/video/MediaPlayer.vue</code>，该页已随媒体站拆仓删除）里 <code>.p-brand-badge</code>（{{ brandInitial }}）换成
       <code>&lt;img src="@/assets/brand/logo-mark.svg" width="22" height="22" alt=""&gt;</code>，容器 <code>.p-brand</code> 已是 inline-flex + 22px 高，无需改布局。<br>
       2. favicon：把 <code>favicon-32.svg</code>（或再放一份 16 版）复制到 <code>public/</code>，在 <code>index.html</code> 里把
       <code>&lt;link rel="icon" href="data:,"&gt;</code> 换成
