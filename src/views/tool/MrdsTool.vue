@@ -20,6 +20,7 @@ import request from '@/utils/request'
 import { fetchUserFlags, fetchUserItems, markSeen, toggleFav } from '@/utils/webUserItem'
 import { ownerHeaders } from '@/utils/webOwner'
 import { currentScrollY } from '@/utils/scrollLock'
+import { MRDS_LIST_STATE_KEY, MRDS_LIST_STATE_TTL } from '@/utils/mrdsListState'
 import MrdsCalendar from './mrds/MrdsCalendar.vue'
 import { reportToolVisit } from '@/api/tool.js'
 import MrdsDetail from './mrds/MrdsDetail.vue'
@@ -134,8 +135,11 @@ const detail = reactive({ open: false, row: null })
  * 于是没有快照的返回（下载记录进详情、直接打开或刷新详情页）也会进入骨架屏状态，
  * 而复位只写在「有快照」那条分支里 —— 整页永久 opacity:0，只剩骨架屏，只能刷新。
  */
+// 快照 key 必须在 bootSnapshot 之前初始化：readListState 内部读它，
+// 放到后面会命中 TDZ（被 readListState 自己的 try/catch 吞成 null，恢复悄悄失效）。
+const LIST_STATE_KEY = MRDS_LIST_STATE_KEY
 const bootSnapshot = readListState()
-const bootFreshReturn = Boolean(bootSnapshot && bootSnapshot.at && Date.now() - Number(bootSnapshot.at) < 30 * 60 * 1000)
+const bootFreshReturn = Boolean(bootSnapshot && bootSnapshot.at && Date.now() - Number(bootSnapshot.at) < MRDS_LIST_STATE_TTL)
 const bootRestore = Boolean(bootSnapshot && Number(bootSnapshot.page) >= 1 && ((route.query && route.query.restore === '1') || bootFreshReturn))
 const restoring = ref(bootRestore)
 
@@ -143,7 +147,6 @@ const restoring = ref(bootRestore)
 // 只记"最后点开的那条"的 id/标题：刷新或几天后再来，能一键定位回去，
 // 不用靠记忆往下翻几百条。滚动位置另外记一份，用于普通刷新时恢复。
 /** 从「展开整页」跳走再回来时，用它把列表原样恢复（已加载的条目、滚动位置） */
-const LIST_STATE_KEY = 'ms.mrds.listState'
 const LAST_SEEN_KEY = 'ms.mrds.lastSeen'
 /** 滚动锚点：视口最上方那张卡 + 它距视口顶的像素，用于还原"滑到哪儿了" */
 const ANCHOR_KEY = 'ms.mrds.scrollAnchor'
@@ -737,6 +740,8 @@ let lastUserInputAt = 0
  * 会把用户刚滚的那一段吃掉（实测表现为滚了 700 却纹丝不动）。
  */
 let alignToken = 0
+/** 恢复位置后的短守卫定时器（见 armRestoreGuard） */
+let restoreGuardTimer = 0
 /** 往上加载的冷却，防止一次滚到顶连续触发多页 */
 let upCooldownUntil = 0
 /** 「回到顶部」期间禁止往上加载，否则一接近顶部就补内容，永远到不了顶 */
@@ -881,6 +886,8 @@ async function loadNewer() {
 
 /** 回到最新：重新从第 1 页开始 */
 async function backToLatest() {
+  // 用户自己要回最新：取消进行中的位置守卫，别再把他拉回旧位置
+  alignToken += 1
   await loadPage(1)
   try { window.localStorage.removeItem(ANCHOR_KEY) } catch (err) { /* 忽略 */ }
   anchorRestored.value = null
@@ -1186,6 +1193,8 @@ async function scrollToTop() {
   // 滚回顶部的途中会经过"接近顶部"的区域，如果不屏蔽就会被补页把视口又推下去，
   // 表现就是"点了回到顶部却永远回不到顶"
   suppressUpUntil = Date.now() + 2500
+  // 用户主动回顶部：取消恢复守卫
+  alignToken += 1
   userScrolled = false
   // 「回到顶部」对用户意味着"看最新内容"，不只是把滚动条拉上去。
   // 如果当前停留在深层页（上方还有几百条更新的），先切回第 1 页，否则第一条还是旧内容，
@@ -1565,6 +1574,35 @@ async function alignListAnchor(anchor, targetY, budget) {
 }
 
 /**
+ * 恢复位置后的短守卫（~2.5s）：只防"外部在恢复完成之后又把页面顶回顶部"。
+ * 实测过 router 的 scrollBehavior 在恢复后 1ms 调 scrollTo(0) 把位置清掉；
+ * 浏览器的历史滚动恢复同样可能晚一拍落笔。只认"掉到顶部"这一种信号，
+ * 用户自己一动手（alignToken 变了）就立刻放手，不跟用户抢。
+ */
+function armRestoreGuard(anchor, targetY) {
+  window.clearTimeout(restoreGuardTimer)
+  if (!(targetY > 400)) return
+  const token = alignToken
+  const until = Date.now() + 2500
+  // 导航瞬间本身就会先落到 0 再对齐，那一次也算一次"被顶回顶部"，
+  // 所以不能只补一次（补完这次，后面真正的抢占就没人管了）；给 3 次上限。
+  let tries = 0
+  const check = () => {
+    restoreGuardTimer = 0
+    if (alignToken !== token || Date.now() > until || tries >= 3) return
+    if (window.scrollY > 200) {
+      restoreGuardTimer = window.setTimeout(check, 200)
+      return
+    }
+    tries += 1
+    alignListAnchor(anchor, targetY, 300).then(() => {
+      if (tries < 3 && Date.now() <= until && alignToken === token) restoreGuardTimer = window.setTimeout(check, 200)
+    })
+  }
+  restoreGuardTimer = window.setTimeout(check, 150)
+}
+
+/**
  * 「展开整页」：新标签页打开，列表页保持原样。
  *
  * 之前是同标签页路由跳转，列表会被卸载重建，要靠快照恢复已加载的页与滚动位置，
@@ -1786,6 +1824,7 @@ onMounted(async () => {
       const targetY = Number(snapshot.scrollY) || 0
       // 命中快照缓存时文档一两帧就到位，给 240ms 足够；没有缓存时区块还在长，留原来的 1200ms。
       await alignListAnchor(snapshot.anchor || null, targetY, cached ? 240 : 1200)
+      armRestoreGuard(snapshot.anchor || null, targetY)
       if (window.__mrDebugRestore) {
         console.log('[restore]', JSON.stringify({ targetY, y: Math.round(window.scrollY), h: document.documentElement.scrollHeight, cards: rows.value.length, cached }))
       }
@@ -1838,6 +1877,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   window.removeEventListener('popstate', onSheetPopState)
   if (scrollTimer) window.clearTimeout(scrollTimer)
+  if (restoreGuardTimer) window.clearTimeout(restoreGuardTimer)
   if (anchorTimer) window.clearTimeout(anchorTimer)
   if (dlTimer) clearInterval(dlTimer)
 })

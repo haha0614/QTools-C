@@ -10,6 +10,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 // 首页标题取全局站点名，避免多处硬编码
 import { APP_INFO } from '@/utils/constants'
+// 每日大赛列表能否自己恢复位置：决定返回列表时这里要不要归零
+import { hasFreshMrdsListState } from '@/utils/mrdsListState'
 // 登录态单例：刷新页面后由此恢复用户信息
 import { useAppAuth } from '@/composables/useAppAuth'
 
@@ -131,8 +133,9 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
   // 每次切换路由回到顶部（#tools 等锚点的滚动由 AppShell 负责：首页索引要等接口数据渲染）。
-  // 例外：带 restore=1 的是「从整页详情返回列表」，位置由列表页自己恢复，
-  // 这里不能抢先滚到 0（之前就是它把恢复好的位置又顶回顶部的）。
+  // 两种例外，都交给列表页自己恢复：① 带 restore=1 的「返回列表」；
+  // ② 系统返回落到列表页且快照还新鲜。这里不能抢先滚到 0
+  // （之前就是它把恢复好的位置又顶回顶部的）。
   scrollBehavior(to) {
     // 列表弹窗的开关也会压/退一条历史，但那是"关一个弹窗"不是换页面
     if (typeof window !== 'undefined' && window.__mrdsNoScroll) {
@@ -140,6 +143,10 @@ const router = createRouter({
       return false
     }
     if (to.query && to.query.restore === '1') return false
+    // 系统返回（浏览器后退/侧滑）落到列表页时 URL 上没有 restore=1：
+    // 列表页自己会用快照把位置对齐，这里若还返回 { top: 0 }，会在对齐后 1ms
+    // 再把页面顶回 0（2026-12-10 实测栈：scrollToPosition ← scrollBehavior）。
+    if (to.path === '/tool/mrds' && hasFreshMrdsListState()) return false
     return { top: 0 }
   }
 })
