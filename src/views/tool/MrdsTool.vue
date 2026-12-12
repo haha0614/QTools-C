@@ -1355,10 +1355,19 @@ function onSheetPopState() {
   detail.open = false
 }
 
-// 封面文件可能不存在（历史数据里 cover 指向的文件没落盘，或源站图被清理）：
-// 一次加载失败就把这一行的 cover 清成空串，模板马上换成占位文字，不留在页面上当破图。
+// 封面加载失败有两种原因：文件真的没了，或者浏览器缓存里还是旧的坏字节
+// （nginx 对 /web/ 是 30 天强缓存，文件名又固定叫 cover.jpg）。
+// 所以先换一个带时间戳的 URL 重试一次——缓存键变了就会回源拿新字节；
+// 还失败才认定文件真没了，清成空串让模板换成占位文字，不留在页面上当破图。
 function coverFail(row) {
-  if (row && row.cover) row.cover = ''
+  if (!row || !row.cover) return
+  const src = String(row.cover)
+  if (!src.startsWith('/') || row.coverRetried) {
+    row.cover = ''
+    return
+  }
+  row.coverRetried = true
+  row.cover = src.split('?')[0] + '?r=' + Date.now()
 }
 
 function openDetail(row, ev) {
