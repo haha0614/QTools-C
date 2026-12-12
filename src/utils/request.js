@@ -6,11 +6,28 @@
  */
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { ownerHeaders } from './webOwner'
 
 const service = axios.create({
   // 基础路径取自环境变量，缺省回退到 /api
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 10000
+})
+
+// 请求拦截器
+// 内容聚合（/api/tool/web/**）的写接口要带归属键 X-Ms-Owner：匿名前台没有登录态，
+// 后端靠它判断「这条记录/这条字幕是不是你的」（代码审查 P0-01）。集中在这里补，
+// 各组件不必再自己拼 header；调用方已经显式给了同名头时以调用方为准。
+service.interceptors.request.use((config) => {
+  const url = config.url || ''
+  if (!/(^|\/)tool\/web\//.test(url)) return config
+  const identity = ownerHeaders()
+  const merged = Object.assign({}, identity)
+  Object.keys(config.headers || {}).forEach((name) => {
+    merged[name] = config.headers[name]
+  })
+  config.headers = merged
+  return config
 })
 
 // 响应拦截器

@@ -766,6 +766,23 @@ function nearListTop() {
   return d > -200 && d < window.innerHeight * UP_TRIGGER_SCREENS
 }
 
+/** 只有真实的用户输入才算"自己滚动"，程序滚动（恢复位置/居中）不触发往上加载 */
+function markUser() {
+  userScrolled = true
+  lastUserInputAt = Date.now()
+  alignToken += 1
+}
+
+/** 滚轮上翻：已经在最顶部时页面不会再滚动，scroll 事件不触发，靠滚轮自己补 */
+function onUserWheel(e) {
+  markUser()
+  if (e.deltaY < 0 && nearListTop() && pageStart.value > 1 && !loading.value
+      && Date.now() > upCooldownUntil && Date.now() > suppressUpUntil) {
+    upCooldownUntil = Date.now() + 700
+    loadNewer()
+  }
+}
+
 function onWindowScroll() {
   if (!userScrolled) userScrolled = true
   if (scrollTimer) return
@@ -1716,19 +1733,7 @@ onMounted(async () => {
   const widgetLoads = Promise.allSettled([loadFacets(), loadFeatured(), loadPinned()])
   loadUserFlags()
   window.addEventListener('scroll', onWindowScroll, { passive: true })
-  // 只有真实的用户输入才算"自己滚动"，程序滚动（恢复位置/居中）不触发往上加载
-  const markUser = () => { userScrolled = true; lastUserInputAt = Date.now(); alignToken += 1 }
-  window.addEventListener('wheel', (e) => {
-    userScrolled = true
-    lastUserInputAt = Date.now()
-    alignToken += 1
-    // 已经在最顶部时页面不会再滚动，scroll 事件不触发，靠滚轮自己补
-    if (e.deltaY < 0 && nearListTop() && pageStart.value > 1 && !loading.value
-        && Date.now() > upCooldownUntil && Date.now() > suppressUpUntil) {
-      upCooldownUntil = Date.now() + 700
-      loadNewer()
-    }
-  }, { passive: true })
+  window.addEventListener('wheel', onUserWheel, { passive: true })
   window.addEventListener('touchmove', markUser, { passive: true })
   window.addEventListener('keydown', markUser)
   window.addEventListener('scroll', onAnchorScroll, { passive: true })
@@ -1873,6 +1878,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onWindowScroll)
+  window.removeEventListener('wheel', onUserWheel, { passive: true })
+  window.removeEventListener('touchmove', markUser, { passive: true })
+  window.removeEventListener('keydown', markUser)
   window.removeEventListener('scroll', onAnchorScroll)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('popstate', onSheetPopState)

@@ -85,17 +85,29 @@ const parsed = computed(() => {
   return { sets }
 })
 
+/** 日/星期是否被限定（整段 "*" 覆盖全范围算不限定） */
+const domRestricted = computed(() => {
+  const { sets } = parsed.value
+  return !!sets && sets.day.size < 31
+})
+const dowRestricted = computed(() => {
+  const { sets } = parsed.value
+  return !!sets && sets.week.size < 7
+})
+
 /** 中文描述（简化版：够看明白，不追求覆盖所有写法） */
 const desc = computed(() => {
   const { sets } = parsed.value
   if (!sets) return ""
   const f = (set, max) => (set.size === max ? "每" : listOf(set).join(","))
+  const dom = "日：" + f(sets.day, 31)
+  const dow = "星期：" + f(sets.week, 7)
   return [
     "分钟：" + f(sets.minute, 60),
     "小时：" + f(sets.hour, 24),
-    "日：" + f(sets.day, 31),
-    "月：" + f(sets.month, 12),
-    "星期：" + f(sets.week, 7)
+    // 两个字段都受限时是"或"，不能读成"且"
+    domRestricted.value && dowRestricted.value ? dom + " 或 " + dow : dom + "　" + dow,
+    "月：" + f(sets.month, 12)
   ].join("　")
 })
 
@@ -113,11 +125,16 @@ const nextRuns = computed(() => {
   cursor.setMinutes(cursor.getMinutes() + 1)
   const limit = 2 * 366 * 24 * 60
   for (let i = 0; i < limit && out.length < Number(count.value || 10); i += 1) {
+    // POSIX/Vixie：日与星期都受限时按"或"（任一命中即执行），只有一个受限时按它判定
+    const domOk = sets.day.has(cursor.getDate())
+    const dowOk = sets.week.has(cursor.getDay())
+    const dayWeekOk = domRestricted.value && dowRestricted.value
+      ? (domOk || dowOk)
+      : ((!domRestricted.value || domOk) && (!dowRestricted.value || dowOk))
     if (sets.minute.has(cursor.getMinutes())
       && sets.hour.has(cursor.getHours())
-      && sets.day.has(cursor.getDate())
-      && sets.month.has(cursor.getMonth() + 1)
-      && sets.week.has(cursor.getDay())) {
+      && dayWeekOk
+      && sets.month.has(cursor.getMonth() + 1)) {
       out.push(new Date(cursor))
       if (out.length >= Number(count.value || 10)) break
     }
@@ -185,7 +202,7 @@ onMounted(() => { reportToolVisit(route.path) })
         <li>标准 5 字段：分钟(0-59) 小时(0-23) 日(1-31) 月(1-12) 星期(0-6，0 是周日)。</li>
         <li>支持 <code>*</code>、<code>5</code>、<code>1-5</code>、<code>*/5</code>、<code>1,15</code>、<code>0-30/10</code>。</li>
         <li>「下一次执行」按本地时区逐分钟推演，最多看 2 年内的前 N 次。</li>
-        <li>本页是简化实现：日与星期同时限定时的“或”语义没有实现（服务器 Quartz 是“或”，这里当“且”），以此页为准排期前请核对。</li>
+        <li>日与星期同时限定时按标准 cron（POSIX/Vixie，同服务器 Quartz）取“或”：任一边命中即执行；只有一边限定时按那一边判定。</li>
       </ul>
     </template>
   </ToolLayout>

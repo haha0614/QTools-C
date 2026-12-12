@@ -84,8 +84,8 @@
           <div v-else class="md-player-wait" aria-hidden="true"></div>
 
           <div class="md-actions">
-            <!-- 批量下载：单段下载已经挪到每个播放器右下角 -->
-            <button type="button" class="md-btn" :disabled="downloadBusy" @click="openSaveDialogFor(null)">
+            <!-- 整帖下载：多段打 zip、单段直接下单文件（齿轮里的「下载这一段」已下线，后端只有整帖口径） -->
+            <button type="button" class="md-btn" :disabled="downloadBusy" @click="openSaveDialog()">
               {{ downloadBusy ? '下载中 ' + downloadPercent + '%' : (videoCount > 1 ? '⬇ 批量下载（' + videoCount + ' 段）' : '⬇ 下载') }}
             </button>
           </div>
@@ -191,7 +191,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from 'vue'
 import Player from '@/components/player/Player.vue'
 import { hlsSource } from '@/components/player/sources/hls'
-import { downloadPlugin } from '@/components/player/plugins/download'
 import { subtitlesPlugin } from '@/components/player/plugins/subtitles'
 import { subtitleStylePlugin } from '@/components/player/plugins/subtitleStyle'
 import request from '@/utils/request'
@@ -234,9 +233,9 @@ const downloadLabel = computed(() => {
 
 /* ---------------- 保存（本地）与下载记录 ---------------- */
 const saveDialog = ref(false)
-/** 单段下载时记录段号（0-based），null = 整条 */
-const saveVideoIndex = ref(null)
 const saving = ref(false)
+let saveTimer = null
+let disposed = false
 const saveMsg = ref('')
 
 /* ---------- 图片灯箱 ---------- */
@@ -382,12 +381,6 @@ function openImageSave(url) {
   saveDialog.value = true
 }
 
-/** 打开保存对话框；index 为 null 表示整条（批量） */
-async function openSaveDialogFor(index) {
-  saveVideoIndex.value = index
-  await openSaveDialog()
-}
-
 /** 视频/整条：登录后直接交给浏览器下载；未登录才弹提示框 */
 async function openSaveDialog() {
   singleImage.value = ''
@@ -406,7 +399,8 @@ async function openSaveDialog() {
 async function ensureServerFile(id) {
   await request({ url: '/tool/web/download', method: 'post', params: { postId: id }, silent: true })
   for (let i = 0; i < 400; i += 1) {
-    // 最多等 ~10 分钟
+    // 最多等 ~10 分钟；离开页面就收手，别让等待继续跑
+    if (disposed) return false
     // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => setTimeout(r, 2000))
     // eslint-disable-next-line no-await-in-loop
@@ -451,15 +445,11 @@ async function saveToLocal() {
       data: { postId: id, mode: 'local' }
     })
     recId = (unwrap(rec) || {}).id
-    await ensureServerFile(id)
+    if (!(await ensureServerFile(id))) return
     // 交给浏览器：用隐藏链接触发下载，不打断当前页面
     const a = document.createElement('a')
-    // 指定了段号就下那一段（多视频帖），否则下第 1 段（批量请用管理端/下载记录）
-    const vi = saveVideoIndex.value
-    // 单段 → 单文件；批量（多视频）→ zip 打包
-    a.href = vi != null && videoCount.value > 1
-      ? '/api/tool/web/local/' + id
-      : (videoCount.value > 1 ? '/api/tool/web/local-zip/' + id : '/api/tool/web/local/' + id)
+    // 多段 → zip 打包整帖；单段 → 单文件（后端 /local/{id} 只有整帖口径，没有段号参数）
+    a.href = videoCount.value > 1 ? '/api/tool/web/local-zip/' + id : '/api/tool/web/local/' + id
     a.download = ''
     document.body.appendChild(a)
     a.click()
@@ -479,6 +469,15 @@ async function saveToLocal() {
   }
 }
 
+/** 停掉下载轮询并解锁按钮（done/error/卸载三处都走这里） */
+function stopSaveTimer() {
+  if (saveTimer) {
+    clearInterval(saveTimer)
+    saveTimer = null
+  }
+  downloadBusy.value = false
+}
+
 /** 触发入库并按状态轮询；完成后本地文件优先播放，不再依赖签名 */
 async function startDownload() {
   const id = row.value && row.value.id
@@ -493,7 +492,8 @@ async function startDownload() {
     return
   }
   let rounds = 0
-  const timer = setInterval(async () => {
+  if (saveTimer) clearInterval(saveTimer)
+  saveTimer = setInterval(async () => {
     rounds += 1
     try {
       const data = unwrap(await request({ url: '/tool/web/post/' + id, method: 'get', silent: true }))
@@ -504,11 +504,10 @@ async function startDownload() {
         row.value = data
       }
       if (downloadState.value === 'error' || downloadState.value === 'done' || rounds > 400) {
-        clearInterval(timer)
-        downloadBusy.value = false
+        stopSaveTimer()
       }
     } catch (err) {
-      if (rounds > 20) { clearInterval(timer); downloadBusy.value = false }
+      if (rounds > 20) stopSaveTimer()
     }
   }, 3000)
 }
@@ -793,10 +792,9 @@ const coverSrc = computed(() => {
   return sid ? '/web/' + sid + '/p1.jpg' : ''
 })
 
-/** 每段视频挂哪些插件：现在只有"下载这一段"，以后画质/雪碧图/标记也在这里按需加 */
+/** 每段视频挂哪些插件：以后画质/雪碧图/标记也在这里按需加 */
 const playerFeatures = computed(() =>
-  videoUrls.value.map((_, i) => [
-    downloadPlugin({ label: '下载这一段', onClick: () => openSaveDialogFor(i) }),
+  videoUrls.value.map(() => [
     // 字幕插件总是挂：空列表时齿轮里给「本条还没有字幕」，生成完由 caps 的 watch 补齐
     subtitlesPlugin(),
     subtitleStylePlugin()
@@ -937,8 +935,10 @@ function showFirstFrame(e) {
 
 
 onBeforeUnmount(() => {
+  disposed = true
   window.removeEventListener('keydown', onLbKey)
   stopAllSubPolls()
+  stopSaveTimer()
   if (detailPollTimer) {
     clearInterval(detailPollTimer)
     detailPollTimer = null

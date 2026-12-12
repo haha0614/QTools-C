@@ -6,20 +6,34 @@
  */
 const KEY = 'ms.owner'
 
-/** 32 位十六进制设备键（与媒体站同一存储键，收藏/看过可跨模块共用一份身份） */
+/** 稳定匿名设备键（与媒体站同一存储键，收藏/看过可跨模块共用一份身份） */
 export function webOwnerKey() {
   try {
     const existing = window.localStorage.getItem(KEY)
     if (existing && /^[A-Za-z0-9._-]{4,64}$/.test(existing)) return existing
-    const bytes = new Uint8Array(16)
-    window.crypto.getRandomValues(bytes)
-    const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    const key = newOwnerKey()
     window.localStorage.setItem(KEY, key)
     return key
   } catch (err) {
     // 隐私模式 / 禁用存储：退化成会话内键，至少本次可用
     return 'anon' + Math.random().toString(16).slice(2, 10)
   }
+}
+
+/**
+ * 生成一个设备键：后端 WebOwnerResolver 只认 [A-Za-z0-9._-]{4,64}，三种写法都落在里面。
+ * 优先 randomUUID（现成的标准实现，别自己造随机数），退化到 16 字节十六进制，
+ * 最后退到时间戳 + 随机（http 非 localhost 时 crypto 不可用，这条兜底仍能保证身份稳定）。
+ */
+function newOwnerKey() {
+  const c = window.crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  if (c && typeof c.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16)
+    c.getRandomValues(bytes)
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 }
 
 /** 站级登录 token（与 api/appAuth.js 同一个 localStorage 键；每日大赛的收藏/已看请求要带上它） */
