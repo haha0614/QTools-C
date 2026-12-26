@@ -8,11 +8,10 @@
 -->
 <script setup>
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import AuthLoginForm from '@/components/AuthLoginForm.vue'
 
 const route = useRoute()
-const router = useRouter()
 
 // 登录成功后的回跳地址：只接受站内绝对路径，防止开放重定向
 const redirectTarget = computed(() => {
@@ -26,9 +25,11 @@ const pageNotice = computed(() => {
   return typeof value === 'string' ? value.slice(0, 60) : ''
 })
 
-// 弹窗登录成功是「原地关闭」，页面登录成功才是「跳走」——差别只在这里
+// 弹窗登录成功是「原地关闭」，页面登录成功才是「跳走」——差别只在这里。
+// doLogin 会在 60ms 后整页 reload 以刷新全局登录态；这里必须用整页 replace 抢先导航，
+// 否则懒加载首页 chunk 较慢时 reload 会把 SPA 导航打断，用户仍留在 /login。
 function onSuccess() {
-  router.replace(redirectTarget.value)
+  window.location.replace(redirectTarget.value)
 }
 
 // 页面里的注册入口走真路由（深链保留）；弹窗里则是就地切表单

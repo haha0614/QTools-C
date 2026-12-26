@@ -31,6 +31,10 @@ export const FALLBACK_TOOL_IDS = {
   '/tool/json': 1,
   '/tool/text-count': 2,
   '/tool/pwd-gen': 3,
+  '/tool/timestamp': 5,
+  '/tool/codec': 6,
+  '/tool/regex': 7,
+  '/tool/cron': 8,
   '/tool/watermark': 9,
   '/tool/mrds': 10
 }

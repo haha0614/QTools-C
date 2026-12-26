@@ -14,6 +14,7 @@ import ToolCard from '@/components/ToolCard.vue'
 // P5.77：离线 / 在线分区（与首页同一套文案与判定）
 import { isOfflineTool, splitToolsBySection } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
+import { useToolFavorites } from '@/composables/useToolFavorites'
 
 // ========== 常量 ==========
 // 分类 chips：key 与 normalizeTool 计算出的 category 对应
@@ -120,6 +121,7 @@ const loading = ref(true) // 加载中：渲染骨架占位
 const loadError = ref(false) // 加载失败：渲染提示条
 // 后端可用性单例：offline 时在线服务卡片由 ToolCard 自己禁用
 const { isOffline: backendOffline } = useBackendHealth()
+const { loadToolFavorites } = useToolFavorites()
 const keyword = ref('') // 搜索关键词
 const category = ref('all') // 当前分类
 const sortBy = ref('recent') // 当前排序
@@ -212,7 +214,10 @@ const resetFilters = () => {
   category.value = 'all'
 }
 
-onMounted(fetchTools)
+onMounted(() => {
+  fetchTools()
+  loadToolFavorites()
+})
 </script>
 
 <template>

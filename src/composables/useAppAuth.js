@@ -10,6 +10,7 @@
  */
 import { reactive } from 'vue'
 import * as appAuthApi from '@/api/appAuth'
+import { webOwnerKey } from '@/utils/webOwner'
 
 
 const { TOKEN_KEY, USER_KEY } = appAuthApi
@@ -40,21 +41,15 @@ function removeStorage(key) {
   }
 }
 
-/* P6.99：把 token 同步到同源 cookie —— <img src> 不会带 Authorization 头，
-   不这么做的话封面 / 头像 / 缩略图都是匿名请求，登录用户看自己的
-   guidance / restricted 相册时图片一律 404（头像变首字、卡片没背景）。
-   后端 BearerTokens 在没有 Authorization 头时读这个 cookie。 */
-const TOKEN_COOKIE = 'qtools_app_token'
-
-function syncTokenCookie(token) {
-  if (typeof document === 'undefined') return
-  try {
-    const value = token ? encodeURIComponent(token) : ''
-    const maxAge = token ? 7 * 24 * 3600 : 0
-    document.cookie = TOKEN_COOKIE + '=' + value + '; Path=/; Max-Age=' + maxAge + '; SameSite=Lax'
-  } catch {
-    /* cookie 写不进去（被禁用）：图片退回匿名口径，页面本身不受影响 */
+// 2026-12-26：旧版本曾把 token 同步到非 HttpOnly 的 qtools_app_token cookie，
+// 但后端没有任何地方读取它（过滤器只认 Authorization: Bearer），属于死功能且扩大 XSS 面。
+// 这里清掉浏览器里可能残留的旧 cookie，不再写入。
+try {
+  if (typeof document !== 'undefined') {
+    document.cookie = 'qtools_app_token=; Path=/; Max-Age=0; SameSite=Lax'
   }
+} catch {
+  /* 忽略：cookie 被禁用时本来也没有旧值要清 */
 }
 
 /** P6.27：登录态变化后整页刷新（索引、收藏、列表都按账号算，不能只改内存里的 token） */
@@ -71,16 +66,11 @@ const state = reactive({
   restored: false
 })
 
-// 页面加载时补一次：老会话（只写过 localStorage）刷新后 cookie 也要跟上，
-// 否则这一屏的图片仍然按匿名请求发出去。
-syncTokenCookie(state.token)
-
 /** 清空登录态：401 与主动退出共用 */
 function clearAuth() {
   state.token = ''
   state.user = null
   removeStorage(TOKEN_KEY)
-  syncTokenCookie('')
   removeStorage(USER_KEY)
 }
 
@@ -92,7 +82,6 @@ function applySession(data) {
   if (data && data.token) {
     state.token = data.token
     writeStorage(TOKEN_KEY, data.token)
-  syncTokenCookie(data.token)
   }
   if (data && data.user) {
     state.user = data.user
@@ -111,6 +100,13 @@ async function doLogin(identifier, password) {
   try {
     const res = await appAuthApi.login({ identifier, password })
     applySession(res)
+    // 2026-12-26：把本设备匿名态下的收藏/浏览/屏蔽/下载/字幕认领到账号 u:<id>（幂等）。
+    // 失败不能阻断登录（例如后端旧版本没有该接口），只记 warning。
+    try {
+      await appAuthApi.claimDevice(webOwnerKey())
+    } catch (claimErr) {
+      console.warn('[qtools] 登录后认领设备数据失败（不影响登录）：', claimErr && claimErr.message)
+    }
     // P6.27：登录后必须让页面重新取一次索引 —— 索引里有「按账号上限过滤」的结果，
     // 不刷新会继续显示未登录时那份（反之登出同理）。整页刷新最省事也最不会漏。
     reloadSoon()
@@ -223,7 +219,22 @@ async function doLogout() {
   }
 }
 
-const auth = { state, doLogin, doRegister, fetchMe, doLogout, clearAuth }
+/** 修改昵称：成功后同步内存与缓存里的用户信息 */
+async function updateProfile(nickname) {
+  const me = await appAuthApi.updateProfile({ nickname })
+  if (me && typeof me === 'object') {
+    state.user = me
+    writeStorage(USER_KEY, JSON.stringify(me))
+  }
+  return me
+}
+
+/** 修改密码：成功后其他设备会话被撤销，当前会话保留 */
+async function changePassword(oldPassword, newPassword) {
+  return appAuthApi.changePassword({ oldPassword, newPassword })
+}
+
+const auth = { state, doLogin, doRegister, fetchMe, doLogout, clearAuth, updateProfile, changePassword }
 
 /** 组合式用法：useAppAuth() 返回同一个单例 */
 export function useAppAuth() {
@@ -231,5 +242,4 @@ export function useAppAuth() {
 }
 
 export default auth
-
 

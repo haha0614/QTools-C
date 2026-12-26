@@ -5,6 +5,7 @@
  */
 import request from '@/utils/request'
 import { FALLBACK_TOOL_IDS } from '@/utils/constants'
+import { ownerHeaders } from '@/utils/webOwner'
 
 /**
  * 查询全部工具
@@ -30,7 +31,49 @@ export function addToolVisit(toolId, silent = false) {
   return request({
     url: '/toolVisit/add',
     method: 'post',
+    // m04778：工具使用记录按归属键落库（登录 u:<id> / 匿名设备键），必须带上身份头
+    headers: ownerHeaders(),
     data: { toolId },
+    silent
+  })
+}
+
+/**
+ * 我的工具收藏（分页）
+ * 后端：GET /api/tool/web/tool-favorites  需归属键（登录 Bearer 或 X-Ms-Owner 设备键）
+ */
+export function getToolFavorites(page = 1, size = 24, silent = true) {
+  return request({
+    url: '/tool/web/tool-favorites',
+    method: 'get',
+    params: { page, size },
+    silent
+  })
+}
+
+/**
+ * 收藏 / 取消收藏工具
+ * 后端：POST /api/tool/web/tool-favorite?toolId=&on=1|0
+ * 返回：{ ok, fav, toolId } 或 { ok:false, error }
+ */
+export function toggleToolFavorite(toolId, on = true, silent = true) {
+  return request({
+    url: '/tool/web/tool-favorite',
+    method: 'post',
+    params: { toolId, on: on ? 1 : 0 },
+    silent
+  })
+}
+
+/**
+ * 我的工具使用记录（按工具去重：最近使用时间 + 使用次数）
+ * 后端：GET /api/tool/web/tool-history
+ */
+export function getToolHistory(page = 1, size = 24, silent = true) {
+  return request({
+    url: '/tool/web/tool-history',
+    method: 'get',
+    params: { page, size },
     silent
   })
 }
@@ -49,9 +92,11 @@ export async function reportToolVisit(toolRoute) {
     // 尝试用真实接口数据覆盖兜底 id（静默请求，失败不弹提示）
     try {
       const raw = await getToolList(true)
-      const list = Array.isArray(raw) ? raw : Array.isArray(raw && raw.data) ? raw.data : []
-      const matched = list.find((item) => item && item.tool_route === toolRoute)
-      if (matched && matched.id !== undefined && matched.id !== null) {
+      // /toolInfo/list 返回若依包装体 { code, msg, data }，data 里工具字段为驼峰 toolRoute；
+      // 同时兼容直接数组 / rows 形态与旧下划线字段 tool_route，避免新工具匹配不到只剩兜底表。
+      const list = Array.isArray(raw) ? raw : Array.isArray(raw && raw.data) ? raw.data : Array.isArray(raw && raw.rows) ? raw.rows : []
+      const matched = list.find((item) => item && (item.toolRoute || item.tool_route) === toolRoute)
+      if (matched && (matched.id !== undefined && matched.id !== null)) {
         toolId = matched.id
       }
     } catch (err) {

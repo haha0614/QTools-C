@@ -16,13 +16,16 @@
 
   移动端（<1024px）：无底部 tabbar；顶栏 ☰ 打开全高抽屉（覆盖式 + 半透明遮罩，ESC / 点遮罩关闭，
     打开时锁定 <body> 滚动），抽屉内沿用同一套导航结构（展开态 200px 逻辑）。
-    顶栏右侧只放账号入口（未登录「登录」→ 打开全局登录悬浮窗，已登录「我的」→ /me）；手机端不提供主题切换
+    顶栏右侧只放账号入口（未登录「登录」→ 打开全局登录悬浮窗，已登录「我的」→ 打开个人中心弹窗）；手机端不提供主题切换
     （抽屉里也没有），主题由 useTheme 跟随系统偏好。
 
   账号入口（P5.70）：站内「登录」一律**打开全局悬浮窗**，不跳 /login（URL 与滚动位置都不动）。
     悬浮窗是 components/AuthLoginDialog.vue，在本组件里**只挂一次**（挂在 <body> 下的 Teleport）；
     任何位置都能用 composables/useAuthDialog.js 的 openAuthDialog() 唤起它。
     独立路由 /login 保留给深链 / 直接访问，站内入口不再指过去。
+
+  个人中心（m05094）：/me 整页已取消，改为全站居中弹窗 components/AccountDialog.vue
+    （同样只挂一次，URL 以 ?account=<tab> 驱动，可刷新/分享直达；侧栏与顶部入口只改 query，不跳页）。
 -->
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -32,6 +35,8 @@ import { Film, House, Menu, Moon, Setting, Sunny, User } from '@element-plus/ico
 import BrandMark from '@/components/BrandMark.vue'
 // P5.70：全局登录悬浮窗（全站只挂这一次）+ 它的开关单例
 import AuthLoginDialog from '@/components/AuthLoginDialog.vue'
+// m05094：个人中心居中弹窗（全站只挂这一次）+ 它的开关单例（URL ?account=<tab> 驱动）
+import AccountDialog from '@/components/AccountDialog.vue'
 // P5.77：后端不可用兜底 —— 顶部提示条 + 在线服务页的占位页
 import BackendBanner from '@/components/BackendBanner.vue'
 import BackendOfflinePage from '@/components/BackendOfflinePage.vue'
@@ -41,6 +46,7 @@ import { isNavActive } from '@/utils/navActive'
 import { useTheme } from '@/composables/useTheme'
 import { useAppAuth } from '@/composables/useAppAuth'
 import { useAuthDialog } from '@/composables/useAuthDialog'
+import { useAccountDialog } from '@/composables/useAccountDialog'
 // P5.77：后端可用性探测（模块级单例，全站共享 online/degraded/offline）
 import { useBackendHealth } from '@/composables/useBackendHealth'
 
@@ -52,6 +58,8 @@ const { isDark, toggleTheme } = useTheme()
 const { state } = useAppAuth()
 // 登录悬浮窗的开关：任何入口点「登录」都走 openLogin()，不再跳路由
 const { openAuthDialog } = useAuthDialog()
+// 个人中心弹窗（m05094）：已登录入口只写入 ?account=profile 打开弹窗，不跳 /me
+const { isOpen: accountDialogOpen, openAccountDialog } = useAccountDialog()
 
 /* ================================================================ 后端可用性（P5.77） */
 // 探测在 AppShell 启动一次（全站唯一外壳）：页面隐藏时暂停，回到前台补探，恢复后入口自动解锁。
@@ -214,15 +222,13 @@ function isNavLocked(item) {
   return Boolean(item && item.online) && backendOffline.value
 }
 
-// 底部个人入口：已登录是「个人中心」链接；未登录不是链接，而是一个「打开登录悬浮窗」的按钮
+// 底部个人入口：已登录是「个人中心」按钮（m05094 起打开居中弹窗，不再跳 /me 整页）；
+// 未登录不是按钮，而是一个「打开登录悬浮窗」的按钮
 // online: true —— 个人中心的数据（收藏 / 身份）来自后端，后端不可用时同样禁用
 const accountItem = computed(() =>
-  state.user ? { to: '/me', label: '个人中心', icon: User, online: true } : null
+  state.user ? { label: '个人中心', icon: User, online: true } : null
 )
-
-const accountActive = computed(
-  () => Boolean(accountItem.value) && normalizedPath.value === accountItem.value.to
-)
+// 弹窗打开时侧栏入口保持高亮（关闭即熄灭）；底层的首页/工具等导航项不受影响
 
 // 已登录时侧栏在「个人中心」右侧补一个用户名（取昵称优先），登录成功后原地就能看到是谁
 const accountName = computed(() => {
@@ -266,6 +272,15 @@ const adminItem = computed(() =>
 function openLogin() {
   if (drawerOpen.value) closeDrawer()
   openAuthDialog()
+}
+
+/**
+ * 打开个人中心弹窗（m05094）：只改当前路径的 ?account=profile，不跳页、不动滚动位置。
+ * 移动端同样先收起抽屉，避免弹窗关闭后还留着一个开着的抽屉。
+ */
+function openAccount() {
+  if (drawerOpen.value) closeDrawer()
+  openAccountDialog('profile')
 }
 
 // 已登录：没有头像 URL 时退化为昵称/用户名首字（大写），都没有则用「我」
@@ -359,10 +374,17 @@ onBeforeUnmount(() => {
       </span>
       <span v-if="showPageTitle" class="qt-topbar__title">{{ pageTitle }}</span>
       <!-- 右侧只放账号入口：移动端不放主题切换（主题跟随系统） -->
-      <RouterLink v-if="state.user" class="qt-topbar__account" to="/me" aria-label="个人中心">
+      <button
+        v-if="state.user"
+        type="button"
+        class="qt-topbar__account"
+        aria-label="个人中心"
+        data-testid="topbar-account"
+        @click="openAccount"
+      >
         <span class="qt-topbar__avatar" aria-hidden="true">{{ avatarText }}</span>
         <span>我的</span>
-      </RouterLink>
+      </button>
       <button
         v-else
         class="qt-topbar__login"
@@ -461,7 +483,7 @@ onBeforeUnmount(() => {
           disabled
           aria-disabled="true"
           :title="LOCKED_HINT"
-          data-nav-locked="/me"
+          data-nav-locked="account"
         >
           <el-icon class="qt-rail__icon" :size="18"><User /></el-icon>
           <span class="qt-rail__label">{{ accountItem.label }}</span>
@@ -469,12 +491,14 @@ onBeforeUnmount(() => {
             {{ accountName }}
           </span>
         </button>
-        <RouterLink
+        <button
           v-else-if="accountItem"
-          class="qt-rail__link"
-          :class="{ 'is-active': accountActive }"
-          :to="accountItem.to"
+          type="button"
+          class="qt-rail__link qt-rail__link--button"
+          :class="{ 'is-active': accountDialogOpen }"
           :title="accountItem.label"
+          data-testid="rail-account"
+          @click="openAccount"
         >
           <el-icon class="qt-rail__icon" :size="18"><component :is="accountItem.icon" /></el-icon>
           <span class="qt-rail__label">{{ accountItem.label }}</span>
@@ -482,7 +506,7 @@ onBeforeUnmount(() => {
           <span v-if="accountName" class="qt-rail__label qt-rail__user" :title="accountName">
             {{ accountName }}
           </span>
-        </RouterLink>
+        </button>
         <!-- 未登录：登录要打后端接口（POST /api/appAuth/...），后端不可用时同样禁用 -->
         <button
           v-else-if="!backendOffline"
@@ -603,8 +627,10 @@ onBeforeUnmount(() => {
       <router-view v-else />
     </main>
 
-    <!-- 全局登录悬浮窗：整站只挂这一次（内部 Teleport 到 <body>），任何页面都能唤起 -->
+    <!-- 全局登录悬浮窗：整站只挂这一次（内部 Teleport 到 <body>），任何页面都能唤起（z-index 300） -->
     <AuthLoginDialog />
+    <!-- 个人中心居中弹窗（m05094）：整站只挂这一次，由 ?account=<tab> 驱动（z-index 290，登录弹窗在其上） -->
+    <AccountDialog />
   </div>
 </template>
 
@@ -1059,10 +1085,14 @@ onBeforeUnmount(() => {
     gap: 6px;
     height: 36px;
     padding: 0 6px;
+    border: 0;
     border-radius: var(--qt-radius-sm);
+    background-color: transparent;
     color: var(--qt-text-primary);
+    font-family: inherit;
     font-size: 13px;
     text-decoration: none;
+    cursor: pointer;
     transition: background-color 0.16s;
 
     &:hover {

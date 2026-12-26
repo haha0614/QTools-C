@@ -1,0 +1,694 @@
+/**
+ * account.scss —— 个人中心弹窗（components/AccountDialog.vue）与 5 个 tab 共用样式
+ * 结构参照 30aitool 账号页：顶部头像 + 昵称，横向 5 个 tab（个人资料/消息/收藏/历史/账号设置）。
+ * 宽度：内容区 560px（页面 608 = 560 内容 + 左右各 24 padding），与参考站一致（m04778）。
+ * 颜色全部使用全局主题变量（--qt-*），亮/暗主题自动适配；≤640px 单列且不横向溢出。
+ */
+
+.acct-page {
+  width: 100%;
+  max-width: 608px;
+  margin: 0 auto;
+  padding: 0 24px 56px;
+  box-sizing: border-box;
+  color: var(--qt-text-primary);
+}
+
+/* ---------- 顶部身份 ---------- */
+.acct-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 30px 0 24px;
+}
+.acct-hero__avatar-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+.acct-hero__avatar {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: var(--qt-primary);
+  color: var(--qt-on-primary);
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 600;
+  box-shadow: 0 0 0 4px var(--qt-bg-hover);
+  user-select: none;
+}
+.acct-hero__camera {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--qt-border);
+  border-radius: 50%;
+  background: var(--qt-bg-card);
+  color: var(--qt-text-secondary);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.acct-hero__camera:hover {
+  color: var(--qt-primary);
+  border-color: var(--qt-primary);
+}
+.acct-hero__camera:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+.acct-hero__name {
+  margin: 0;
+  min-width: 0;
+  color: var(--qt-text-primary);
+  font-size: 30px;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 横向 tab ---------- */
+.acct-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 36px;
+  max-width: none;
+  margin: 0 auto;
+  border-bottom: 1px solid var(--qt-border);
+  box-sizing: border-box;
+}
+.acct-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px 12px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  color: var(--qt-text-secondary);
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.acct-tab:hover {
+  color: var(--qt-text-primary);
+}
+.acct-tab:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+  border-radius: var(--qt-radius-xs);
+}
+.acct-tab.is-active {
+  color: var(--qt-primary);
+  font-weight: 500;
+  border-bottom-color: var(--qt-primary);
+}
+.acct-tab__icon {
+  flex: 0 0 auto;
+}
+
+/* ---------- tab 面板 ---------- */
+.acct-panel {
+  max-width: none;
+  margin: 0 auto;
+  padding-top: 24px;
+}
+.acct-tab-body {
+  min-height: 260px;
+}
+
+/* ---------- 标题（未登录占位页） ---------- */
+.acct-head {
+  margin-bottom: 16px;
+}
+.acct-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.acct-sub {
+  margin: 6px 0 0;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* ---------- 说明行 + 标签 ---------- */
+.acct-intro-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 4px;
+}
+.acct-intro {
+  margin: 0;
+  color: var(--qt-text-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.acct-soon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--qt-border);
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-bg-hover);
+  color: var(--qt-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* ---------- 通用空态 ---------- */
+.acct-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 64px 16px 72px;
+  text-align: center;
+}
+.acct-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--qt-bg-hover);
+  color: var(--qt-text-tertiary);
+}
+.acct-empty__title {
+  margin: 14px 0 0;
+  color: var(--qt-text-primary);
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.acct-empty__desc {
+  max-width: 440px;
+  margin: 6px 0 0;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.acct-empty__actions {
+  margin-top: 14px;
+}
+.acct-empty__link {
+  color: var(--qt-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.acct-empty__link:hover {
+  text-decoration: underline;
+}
+.acct-empty__link:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+  border-radius: var(--qt-radius-xs);
+}
+
+/* ---------- 只读信息行（个人资料） ---------- */
+.acct-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 15px 4px;
+  border-bottom: 1px solid var(--qt-border);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.acct-row__label {
+  flex: 0 0 88px;
+  color: var(--qt-text-secondary);
+  font-size: 14px;
+}
+.acct-row__value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+  color: var(--qt-text-primary);
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.acct-row__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.acct-muted {
+  color: var(--qt-text-secondary);
+  font-size: 14px;
+}
+.acct-editbox {
+  width: 100%;
+  max-width: 440px;
+}
+.acct-editbox .acct-field {
+  margin-top: 0;
+}
+.acct-editbox__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.acct-editbox__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+/* ---------- 链接按钮 ---------- */
+.acct-linkbtn {
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: var(--qt-radius-xs);
+  background: transparent;
+  color: var(--qt-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.acct-linkbtn:hover:not(:disabled) {
+  color: var(--qt-primary-hover);
+  text-decoration: underline;
+}
+.acct-linkbtn:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+.acct-linkbtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- 个人资料底部引导卡 ---------- */
+.acct-promo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 26px;
+  padding: 16px 18px;
+  border: 1px solid var(--qt-border);
+  border-radius: var(--qt-radius-md);
+  background: var(--qt-bg-card);
+  box-shadow: var(--qt-shadow-card);
+}
+.acct-promo__main {
+  min-width: 0;
+}
+.acct-promo__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: var(--qt-text-primary);
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.acct-promo__badge {
+  padding: 1px 8px;
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-bg-hover);
+  color: var(--qt-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.acct-promo__desc {
+  margin: 4px 0 0;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.acct-promo__btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--qt-border-strong);
+  border-radius: 50%;
+  color: var(--qt-text-primary);
+  text-decoration: none;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.acct-promo__btn:hover {
+  color: var(--qt-primary);
+  border-color: var(--qt-primary);
+  background: var(--qt-bg-hover);
+}
+.acct-promo__btn:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+
+/* ---------- 账号设置：分组 / 列表卡 ---------- */
+.acct-settings__head {
+  margin-bottom: 4px;
+}
+.acct-settings__title {
+  margin: 0;
+  color: var(--qt-text-primary);
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.acct-settings__sub {
+  margin: 4px 0 0;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.acct-section-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 10px;
+  color: var(--qt-text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.acct-section-label .acct-soon {
+  font-weight: 400;
+}
+.acct-list-card {
+  overflow: hidden;
+  border: 1px solid var(--qt-border);
+  border-radius: var(--qt-radius-md);
+  background: var(--qt-bg-card);
+  box-shadow: var(--qt-shadow-card);
+}
+.acct-list-card--standalone {
+  margin-top: 16px;
+}
+.acct-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+}
+.acct-list-row + .acct-list-row {
+  border-top: 1px solid var(--qt-border);
+}
+.acct-list-row__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.acct-list-row__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: var(--qt-text-primary);
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.acct-list-row__state,
+.acct-list-row__sub {
+  margin: 2px 0 0;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.acct-list-row__value {
+  flex: 0 0 auto;
+  max-width: 55%;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.acct-list-row__action {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.acct-list-row :deep(.el-button) {
+  min-width: 76px;
+}
+.acct-list-row .acct-linkbtn {
+  margin: 0;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
+/* ---------- 表单 / 校验 / 提示 ---------- */
+.acct-tip {
+  margin: 6px 0 0;
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.acct-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  min-width: 0;
+}
+.acct-label {
+  color: var(--qt-text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.acct-field__error {
+  margin: 0;
+  color: var(--qt-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.acct-field.is-invalid :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--qt-danger) inset;
+}
+.acct-alert {
+  margin: 14px 0 0;
+  padding: 9px 12px;
+  border: 1px solid var(--qt-danger);
+  border-radius: var(--qt-radius-sm);
+  background: var(--qt-bg-hover);
+  color: var(--qt-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.acct-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.acct-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+/* ---------- 修改密码折叠面板 ---------- */
+.acct-pwd-panel {
+  padding: 4px 18px 18px;
+  border-top: 1px solid var(--qt-border);
+}
+.acct-pwd-panel + .acct-list-row {
+  border-top: 1px solid var(--qt-border);
+}
+.acct-pwd-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 16px;
+}
+.acct-pwd-grid > .acct-field {
+  min-width: 0;
+}
+.acct-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--qt-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.acct-strength__bars {
+  display: inline-flex;
+  gap: 3px;
+}
+.acct-strength__bars i {
+  display: block;
+  width: 22px;
+  height: 4px;
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-border-strong);
+}
+.acct-strength.is-weak {
+  color: var(--qt-danger);
+}
+.acct-strength.is-weak .acct-strength__bars i:nth-child(1) {
+  background: var(--qt-danger);
+}
+.acct-strength.is-medium {
+  color: var(--qt-warning);
+}
+.acct-strength.is-medium .acct-strength__bars i:nth-child(-n + 2) {
+  background: var(--qt-warning);
+}
+.acct-strength.is-strong {
+  color: var(--qt-success);
+}
+.acct-strength.is-strong .acct-strength__bars i {
+  background: var(--qt-success);
+}
+
+/* ---------- 小标签 ---------- */
+.acct-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-bg-hover);
+  color: var(--qt-primary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* ---------- 移动端 ---------- */
+@media (max-width: 640px) {
+  .acct-page {
+    padding: 0 16px 40px;
+  }
+  .acct-hero {
+    gap: 14px;
+    padding: 22px 0 18px;
+  }
+  .acct-hero__avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 26px;
+    box-shadow: 0 0 0 3px var(--qt-bg-hover);
+  }
+  .acct-hero__camera {
+    width: 24px;
+    height: 24px;
+  }
+  .acct-hero__name {
+    font-size: 22px;
+  }
+  .acct-tabs {
+    gap: 0;
+  }
+  .acct-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: 0;
+    padding: 10px 2px 11px;
+    font-size: 13px;
+  }
+  .acct-tab__icon {
+    display: none;
+  }
+  .acct-panel {
+    padding-top: 16px;
+  }
+  .acct-intro-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .acct-intro {
+    font-size: 13px;
+  }
+  .acct-row {
+    gap: 10px;
+    padding: 13px 2px;
+  }
+  .acct-row__label {
+    flex-basis: 64px;
+    font-size: 13px;
+  }
+  .acct-row__value {
+    gap: 6px;
+    font-size: 14px;
+  }
+  .acct-editbox {
+    max-width: none;
+  }
+  .acct-promo {
+    padding: 14px;
+  }
+  .acct-settings__title {
+    font-size: 16px;
+  }
+  .acct-section-label {
+    margin-top: 20px;
+  }
+  .acct-list-row {
+    gap: 10px;
+    padding: 14px;
+  }
+  .acct-list-row__title {
+    font-size: 14px;
+  }
+  .acct-list-row__sub {
+    font-size: 12px;
+  }
+  .acct-list-row__value {
+    max-width: 50%;
+    font-size: 12px;
+  }
+  .acct-list-row :deep(.el-button) {
+    min-width: 68px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .acct-pwd-panel {
+    padding: 2px 14px 16px;
+  }
+  .acct-pwd-grid {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .acct-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .acct-actions :deep(.el-button) {
+    width: 100%;
+    margin-left: 0;
+  }
+  .acct-empty {
+    padding: 48px 12px 56px;
+  }
+}

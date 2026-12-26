@@ -52,12 +52,20 @@ const filtersOpen = ref(false)
 /** 当前生效的额外筛选数量，显示在按钮上，避免"筛了却看不出来" */
 const activeFilterCount = computed(() => {
   let n = 0
-  if (dateFrom.value || dateTo.value) n += 1
+  if (dateAsFilter.value && (dateFrom.value || dateTo.value)) n += 1
   if (userFilter.value) n += 1
   if (tagsSelected.value.length) n += 1
   if (videoType.value || minVideos.value || orientation.value) n += 1
-  if (view.value !== 'grid') n += 1
   return n
+})
+/** 列表空态文案：收藏/浏览有内容但被当前筛选裁空时，不要把原因说成\"还没收藏/没记录\" */
+const emptyHint = computed(() => {
+  const filtered = Boolean(q.value || category.value || tagsSelected.value.length
+    || (dateAsFilter.value && (dateFrom.value || dateTo.value))
+    || videoType.value || minVideos.value || orientation.value)
+  if (userFilter.value === 'fav') return filtered ? '当前筛选下没有收藏' : '还没有收藏——点卡片右上角的 ☆ 收藏'
+  if (userFilter.value === 'seen') return filtered ? '当前筛选下没有浏览记录' : '还没有浏览记录'
+  return '没有匹配的条目'
 })
 /** 是否有任何筛选条件生效：生效时隐藏精选带与置顶块，把屏幕让给结果 */
 const hasActiveFilter = computed(() => Boolean(
@@ -73,16 +81,26 @@ const pageStart = ref(1)
 const size = ref(24)
 const loading = ref(false)
 const loadingMore = ref(false)
-const errorText = ref('')
+const listError = ref('')
+let listSeq = 0
+const USER_PAGE_SIZE = 60
+const userPage = ref(1)
 const q = ref('')
 const category = ref('')
-const tag = ref('')
 /** 多选标签（OR）：切片里的前 8 个热标签 + 抽屉里的全部标签共用这一个集合 */
 const tagsSelected = ref([])
 /** 标签黑名单（服务端持久化，过滤在 SQL 层完成） */
 const blockedTags = ref([])
 const tagDrawer = ref(false)
 const tagQuery = ref('')
+const tagSearchRows = ref([])
+const tagSearchTotal = ref(0)
+const tagSearchLoading = ref(false)
+const tagSearchError = ref('')
+const tagCountCache = reactive({})
+const blockingTag = ref('')
+let tagSearchSeq = 0
+let tagSearchTimer = 0
 const HOT_TAG_COUNT = 8
 /** 日期范围（YYYY-MM-DD）：空 = 全部时间。支持精确到日，也支持按月整段 */
 const dateFrom = ref('')
@@ -91,7 +109,17 @@ const dateTo = ref('')
 const dateJumped = ref('')
 /** 自定义月历：是否展开 / 每天的条数 */
 const calOpen = ref(false)
-const dayCounts = ref({})
+const calMonth = ref('')
+const monthCounts = reactive({})
+const dayCounts = computed(() => {
+  const all = {}
+  for (const key of Object.keys(monthCounts)) Object.assign(all, monthCounts[key])
+  return all
+})
+const dayCountsError = ref('')
+const dayCountsLoading = ref(false)
+let dayCountsSeq = 0
+let dayCountsTimer = 0
 /** 「只看这段时间」开关：打开后日期区间同时也作为过滤条件 */
 const dateAsFilter = ref(false)
 /** 内容类型：''=全部 / video=有视频 / image=纯图文 */
@@ -112,7 +140,9 @@ function orientationCount(key) {
 /** 选择器模式：day=按日 daterange / month=按月 monthrange */
 const dateMode = ref('day')
 const datePickerValue = ref(null)
-const facets = reactive({ categories: [], tags: [], dates: [], orientations: [], dated: 0, total: 0 })
+const facets = reactive({ categories: [], tags: [], dates: [], orientations: [], dated: 0, total: 0, tagTotal: 0 })
+let facetsSeq = 0
+const facetsError = ref('')
 /** 收藏 / 看过（只存 id，前端打标记） */
 const favIds = ref(new Set())
 const seenIds = ref(new Set())
@@ -277,31 +307,41 @@ const lastSeenAgo = computed(() => {
 })
 
 const hotTags = computed(() => (facets.tags || []).slice(0, HOT_TAG_COUNT))
-const drawerTags = computed(() => {
-  const kw = tagQuery.value.trim().toLowerCase()
-  const list = facets.tags || []
-  return kw ? list.filter((t) => String(t.name).toLowerCase().includes(kw)) : list
-})
+const tagTotalDisplay = computed(() => Number(facets.tagTotal) || (facets.tags || []).length)
+const drawerTags = computed(() => (tagQuery.value.trim() ? tagSearchRows.value : (facets.tags || [])))
+const selectedTagObjects = computed(() => tagsSelected.value.map((name) => ({
+  name,
+  count: Object.prototype.hasOwnProperty.call(tagCountCache, name) ? tagCountCache[name] : null
+})))
+const userMode = computed(() => userFilter.value === 'fav' || userFilter.value === 'seen')
 
 /** 多选标签：包含任一即可（OR） */
 function toggleTag(name) {
   const list = tagsSelected.value.slice()
   const i = list.indexOf(name)
   if (i >= 0) list.splice(i, 1)
-  else list.push(name)
+  else {
+    if (list.length >= 20) {
+      ElMessage.warning('最多选择 20 个标签')
+      return
+    }
+    list.push(name)
+  }
   tagsSelected.value = list
-  load(true)
+  applyFilterChange()
 }
 
 function clearTags() {
   if (!tagsSelected.value.length) return
   tagsSelected.value = []
-  load(true)
+  applyFilterChange()
 }
 
-/** 屏蔽 / 取消屏蔽：写库 → 重拉 facets（标签云与计数都由服务端按黑名单过滤） */
+/** 屏蔽 / 取消屏蔽：写库 → 重拉 facets、列表、日历与抽屉里的搜索结果 */
 async function toggleBlockTag(name) {
+  if (blockingTag.value) return
   const blocked = blockedTags.value.includes(name)
+  blockingTag.value = name
   try {
     const res = await request({
       url: '/tool/web/tag-blocks',
@@ -312,19 +352,61 @@ async function toggleBlockTag(name) {
     })
     const data = unwrap(res) || {}
     if (!data.ok) {
-      errorText.value = '屏蔽失败：' + (data.error || '归属键无效或标签不合法')
+      ElMessage.error('屏蔽失败：' + (data.error || '归属键无效或标签不合法'))
       return
     }
     blockedTags.value = Array.isArray(data.tags) ? data.tags : blockedTags.value
+    if (!blocked) tagsSelected.value = tagsSelected.value.filter((t) => t !== name)
   } catch (err) {
-    errorText.value = '屏蔽失败：' + ((err && err.message) || '网络异常')
+    ElMessage.error('屏蔽失败：' + ((err && err.message) || '网络异常'))
     return
+  } finally {
+    blockingTag.value = ''
   }
-  if (!blocked) tagsSelected.value = tagsSelected.value.filter((t) => t !== name)
   loadFacets()
   loadFeatured()
   loadPinned()
-  load(true)
+  await applyFilterChange()
+  if (tagDrawer.value && tagQuery.value.trim()) runTagSearch()
+}
+
+function isUserMode() {
+  return userMode.value
+}
+
+/** 所有列表请求共用的筛选参数（不再发送旧的单值 tag） */
+function filterParams(extra = {}) {
+  const bounds = dateBounds()
+  return {
+    source: SOURCE,
+    q: q.value || undefined,
+    category: category.value || undefined,
+    tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
+    dateFrom: bounds.from,
+    dateTo: bounds.to,
+    videoType: bounds.videoType,
+    minVideos: bounds.minVideos,
+    orientation: bounds.orientation,
+    ...extra
+  }
+}
+
+async function reloadList() {
+  if (userMode.value) await loadUserList(userFilter.value, false)
+  else await load(true)
+}
+
+/** 筛选变化：清掉旧日历缓存并重拉列表；收藏/浏览模式下重载 user-items */
+async function applyFilterChange() {
+  dateJumped.value = ''
+  // 非「只看这段时间」时，日期只是上一次的跳转锚点；切换其它筛选后不再展示它
+  if (!dateAsFilter.value) {
+    dateFrom.value = ''
+    dateTo.value = ''
+    datePickerValue.value = null
+  }
+  invalidateDayCounts()
+  await reloadList()
 }
 
 /**
@@ -345,7 +427,12 @@ function dateBounds() {
 }
 
 /** 日期选择器回调：按日直接用；按月展开成整月（例：2025-11 → 2025-11-01 ~ 2025-11-30） */
-function onDatePick(val) {
+async function onDatePick(val) {
+  // 收藏/浏览模式下日期跳转不可用；先拦截，别让选择器把日期写进状态条造成"像已生效"
+  if (!dateAsFilter.value && userMode.value) {
+    warnUserModeDateJump()
+    return
+  }
   datePickerValue.value = val
   if (!val || !val.length) {
     dateFrom.value = ''
@@ -357,7 +444,12 @@ function onDatePick(val) {
     dateFrom.value = ymd(new Date(val[0].getFullYear(), val[0].getMonth(), 1))
     dateTo.value = ymd(monthEnd(val[1]))
   }
-  jumpToDate(dateFrom.value)
+  if (dateAsFilter.value) {
+    await applyFilterChange()
+    dateJumped.value = dateFrom.value || ''
+  } else {
+    await jumpToDate(dateFrom.value)
+  }
 }
 
 /**
@@ -368,29 +460,54 @@ function onDatePick(val) {
  */
 /** 月历切到哪个月，就拉哪个月的每日数量（组件挂载时会先触发一次） */
 
-/** 拉取某两个日期之间每天的条数（自定义月历每格显示的数量） */
-async function loadDayCounts(from, to) {
-  try {
-    const data = unwrap(await request({
-      url: '/tool/web/day-counts',
-      method: 'get',
-      silent: true,
-      headers: ownerHeaders(),
-      params: {
-        source: SOURCE,
-        from,
-        to,
-        category: category.value || undefined,
-        tag: tag.value || undefined
-      }
-    })) || {}
-    const map = { ...dayCounts.value }
-    for (const row of data.rows || []) map[row.day] = Number(row.c) || 0
-    // 合并而不是替换：替换会让已经看过的月份重新变成"没有数据"
-    dayCounts.value = map
-  } catch (err) {
-    dayCounts.value = {}
-  }
+function monthRange(month) {
+  const [y, m] = String(month || '').split('-').map(Number)
+  if (!y || !m) return null
+  const mm = String(m).padStart(2, '0')
+  const last = new Date(y, m, 0).getDate()
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, '0')}` }
+}
+
+/** 筛选变化时清掉旧的月历结果；如果日历正开着，立刻按新筛选重拉当前月 */
+function invalidateDayCounts() {
+  for (const key of Object.keys(monthCounts)) delete monthCounts[key]
+  dayCountsSeq += 1
+  if (dayCountsTimer) { clearTimeout(dayCountsTimer); dayCountsTimer = 0 }
+  dayCountsError.value = ''
+  dayCountsLoading.value = false
+  if (calOpen.value && calMonth.value) loadDayCounts(calMonth.value)
+}
+
+/** 拉取某个月每天的条数（带筛选 + 独立请求序号 + 防抖） */
+function loadDayCounts(month) {
+  const range = monthRange(month)
+  if (!range) return
+  if (dayCountsTimer) { clearTimeout(dayCountsTimer); dayCountsTimer = 0 }
+  const seq = ++dayCountsSeq
+  dayCountsError.value = ''
+  dayCountsLoading.value = true
+  dayCountsTimer = setTimeout(async () => {
+    dayCountsTimer = 0
+    try {
+      const data = unwrap(await request({
+        url: '/tool/web/day-counts',
+        method: 'get',
+        silent: true,
+        headers: ownerHeaders(),
+        params: filterParams({ from: range.from, to: range.to })
+      })) || {}
+      if (seq !== dayCountsSeq) return
+      const map = {}
+      for (const row of data.rows || []) map[row.day] = Number(row.c) || 0
+      monthCounts[month] = map
+    } catch (err) {
+      if (seq !== dayCountsSeq) return
+      delete monthCounts[month]
+      dayCountsError.value = '日历数量加载失败：' + ((err && err.message) || '请求失败')
+    } finally {
+      if (seq === dayCountsSeq) dayCountsLoading.value = false
+    }
+  }, 120)
 }
 
 /** 月历已选区间（v-model） */
@@ -399,38 +516,49 @@ const calRange = ref([])
 /** 月历选择回调：第一个日期就是跳转目标 */
 async function onCalendarPick(range) {
   if (!range || !range.length) return
+  if (!dateAsFilter.value && userMode.value) {
+    warnUserModeDateJump()
+    return
+  }
   dateFrom.value = range[0]
   dateTo.value = range.length > 1 ? range[range.length - 1] : range[0]
   datePickerValue.value = null
   calOpen.value = false
   if (dateAsFilter.value) {
-    await load(true)
+    await applyFilterChange()
+    dateJumped.value = dateFrom.value
   } else {
     await jumpToDate(dateFrom.value)
   }
-  dateJumped.value = dateFrom.value
 }
 
 /** 「只看这段时间」开关：关掉时把日期从过滤条件里摘掉并回到跳转语义 */
 async function onDateFilterToggle() {
   if (dateAsFilter.value) {
-    await load(true)
+    await applyFilterChange()
+    dateJumped.value = dateFrom.value || ''
     return
   }
+  invalidateDayCounts()
   await jumpToDate(dateFrom.value)
 }
 
 /** 月历切到哪个月，就拉哪个月的每日数量（首月由组件挂载时的 month 事件触发） */
 async function onCalendarMonth(month) {
   if (!month) return
-  const [y, m] = month.split('-').map(Number)
-  const from = `${y}-${String(m).padStart(2, '0')}-01`
-  const last = new Date(y, m, 0).getDate()
-  const to = `${y}-${String(m).padStart(2, '0')}-${String(last).padStart(2, '0')}`
-  await loadDayCounts(from, to)
+  calMonth.value = month
+  if (!monthCounts[month] || dayCountsError.value) loadDayCounts(month)
+}
+
+function warnUserModeDateJump() {
+  ElMessage.info('收藏/浏览记录模式下不支持日期跳转，请先切回「全部」')
 }
 
 async function jumpToDate(day) {
+  if (userMode.value) {
+    warnUserModeDateJump()
+    return
+  }
   if (!day) {
     await loadPage(1)
     return
@@ -442,31 +570,32 @@ async function jumpToDate(day) {
       method: 'get',
       silent: true,
       headers: ownerHeaders(),
-      params: {
-        source: SOURCE,
-        date: day,
-        size: size.value,
-        category: category.value || undefined,
-        tag: tag.value || undefined
-      }
+      params: filterParams({ date: day, size: size.value })
     })) || {}
+    if (loc.found === false || loc.anchorId == null) {
+      ElMessage.info('这一天在当前筛选下没有内容')
+      return
+    }
     const targetPage = Number(loc.page) || 1
     // 后端已经把"那天（含）之前最新的一条"的 id 给出来了，直接对齐它最准。
     // 之前是在前端按 publishedAt 匹配：那是源站文案（"10 月 7 日"），取数字得到 107，
     // 于是一进页面就匹配到第一行，永远对齐到页首（用户看到的"跳到 10 月 7 日"就是这么来的）。
-    const anchorId = loc.anchorId == null ? null : Number(loc.anchorId)
-    await loadPage(targetPage)
+    const anchorId = Number(loc.anchorId)
+    const ok = await loadPage(targetPage)
+    if (!ok) return
     await nextTick()
-    const hit = (anchorId && rows.value.find((r) => Number(r.id) === anchorId))
+    const hit = rows.value.find((r) => Number(r.id) === anchorId)
       || rows.value.find((r) => r.publishedTs && r.publishedTs <= day)
     if (hit) {
       suppressUpUntil = Date.now() + 2600
       userScrolled = false
       alignToTarget(hit.id, Math.round(window.innerHeight * 0.2), 1400)
+      dateJumped.value = day
+    } else {
+      ElMessage.info('已定位到该日期所在页，但没有找到对应条目')
     }
-    dateJumped.value = day
   } catch (err) {
-    errorText.value = '跳转到该日期失败：' + ((err && err.message) || '网络异常')
+    ElMessage.error('跳转到该日期失败：' + ((err && err.message) || '网络异常'))
   } finally {
     locating.value = false
   }
@@ -479,7 +608,7 @@ const halfPickerStyle = { width: 'auto', flex: '1 1 0', minWidth: '0' }
 const mobileFromDate = computed(() => (dateFrom.value ? new Date(dateFrom.value + 'T00:00:00') : null))
 const mobileToDate = computed(() => (dateTo.value ? new Date(dateTo.value + 'T00:00:00') : null))
 
-function onMobileFrom(val) {
+async function onMobileFrom(val) {
   if (!val) {
     dateFrom.value = ''
   } else {
@@ -487,17 +616,17 @@ function onMobileFrom(val) {
   }
   // 起点晚于终点时把终点顶上去，避免"空结果"让人以为坏了
   if (dateFrom.value && dateTo.value && dateFrom.value > dateTo.value) dateTo.value = dateFrom.value
-  load(true)
+  await applyFilterChange()
 }
 
-function onMobileTo(val) {
+async function onMobileTo(val) {
   if (!val) {
     dateTo.value = ''
   } else {
     dateTo.value = dateMode.value === 'day' ? ymd(val) : ymd(monthEnd(val))
   }
   if (dateFrom.value && dateTo.value && dateFrom.value > dateTo.value) dateFrom.value = dateTo.value
-  load(true)
+  await applyFilterChange()
 }
 
 /** 按日 / 按月 切换：取值语义不同，切换时清空避免误解 */
@@ -518,13 +647,13 @@ async function backToLatestFromDate() {
   await backToLatest()
 }
 
-function clearDate() {
+async function clearDate() {
   dateJumped.value = ''
   calRange.value = []
   dateFrom.value = ''
   dateTo.value = ''
   datePickerValue.value = null
-  load(true)
+  await applyFilterChange()
 }
 
 const dateLabel = computed(() => {
@@ -554,7 +683,7 @@ async function prefetchVisible() {
       prefetchTimer = null
       return
     }
-    await load(true)
+    await reloadList()
   }, 12000)
 }
 
@@ -564,10 +693,11 @@ function unwrap(body) {
 }
 
 async function load(reset) {
+  if (!reset && (loading.value || loadingMore.value)) return
   const target = reset ? 1 : page.value + 1
-  if (reset) loading.value = true
-  else loadingMore.value = true
-  errorText.value = ''
+  const seq = ++listSeq
+  if (reset) { loading.value = true; loadingMore.value = false; listError.value = '' }
+  else { loadingMore.value = true }
   try {
     const data = unwrap(await request({
       url: '/tool/web/posts',
@@ -575,20 +705,9 @@ async function load(reset) {
       silent: true,
       // 带归属键：服务端据此应用标签黑名单（不带等于屏蔽无效）
       headers: ownerHeaders(),
-      params: {
-        source: SOURCE,
-        page: target,
-        size: size.value,
-        q: q.value || undefined,
-        category: category.value || undefined,
-        tag: tag.value || undefined,
-        tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-        dateFrom: dateBounds().from,
-        dateTo: dateBounds().to,
-          videoType: dateBounds().videoType,
-          minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-      }
+      params: filterParams({ page: target, size: size.value })
     })) || {}
+    if (seq !== listSeq) return
     const list = Array.isArray(data.rows) ? data.rows : []
     if (reset) {
       rows.value = list
@@ -601,11 +720,14 @@ async function load(reset) {
     if (reset) pageStart.value = 1
     prefetchVisible()
   } catch (err) {
+    if (seq !== listSeq) return
     if (reset) rows.value = []
-    errorText.value = '条目加载失败：' + ((err && err.message) || '请求失败')
+    listError.value = '条目加载失败：' + ((err && err.message) || '请求失败')
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (seq === listSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
@@ -654,6 +776,7 @@ async function loadUserFlags() {
 }
 
 async function loadFacets() {
+  const seq = ++facetsSeq
   try {
     const data = unwrap(await request({
       url: '/tool/web/facets',
@@ -662,15 +785,77 @@ async function loadFacets() {
       headers: ownerHeaders(),
       params: { source: SOURCE }
     })) || {}
+    if (seq !== facetsSeq) return
     facets.categories = Array.isArray(data.categories) ? data.categories : []
     facets.tags = Array.isArray(data.tags) ? data.tags : []
+    for (const t of facets.tags) tagCountCache[t.name] = Number(t.count) || 0
+    facets.tagTotal = Number(data.tagTotal) || facets.tags.length
     facets.dates = Array.isArray(data.dates) ? data.dates : []
-  facets.orientations = Array.isArray(data.orientations) ? data.orientations : []
+    facets.orientations = Array.isArray(data.orientations) ? data.orientations : []
     blockedTags.value = Array.isArray(data.blockedTags) ? data.blockedTags : []
+    if (blockedTags.value.length) {
+      const blockedSet = new Set(blockedTags.value)
+      tagsSelected.value = tagsSelected.value.filter((t) => !blockedSet.has(t))
+    }
     facets.dated = Number(data.dated) || 0
     facets.total = Number(data.total) || 0
+    facetsError.value = ''
   } catch (err) {
-    /* 筛选面板拿不到不影响列表 */
+    if (seq !== facetsSeq) return
+    facetsError.value = '标签统计加载失败，点击重试'
+  }
+}
+
+/** 抽屉里的全量标签搜索（250ms 防抖 + 独立序号，旧响应不覆盖新输入） */
+function scheduleTagSearch() {
+  if (tagSearchTimer) { clearTimeout(tagSearchTimer); tagSearchTimer = 0 }
+  const kw = tagQuery.value.trim()
+  const seq = ++tagSearchSeq
+  if (!kw) {
+    tagSearchRows.value = []
+    tagSearchTotal.value = 0
+    tagSearchError.value = ''
+    tagSearchLoading.value = false
+    return
+  }
+  tagSearchLoading.value = true
+  tagSearchError.value = ''
+  tagSearchTimer = setTimeout(() => { tagSearchTimer = 0; runTagSearch(seq) }, 250)
+}
+
+async function runTagSearch(seqArg) {
+  const kw = tagQuery.value.trim()
+  const seq = typeof seqArg === 'number' ? seqArg : ++tagSearchSeq
+  if (!kw) {
+    tagSearchRows.value = []
+    tagSearchTotal.value = 0
+    tagSearchError.value = ''
+    tagSearchLoading.value = false
+    return
+  }
+  tagSearchLoading.value = true
+  tagSearchError.value = ''
+  try {
+    const data = unwrap(await request({
+      url: '/tool/web/tags',
+      method: 'get',
+      silent: true,
+      headers: ownerHeaders(),
+      params: { source: SOURCE, q: kw, limit: 60 }
+    })) || {}
+    if (seq !== tagSearchSeq) return
+    const list = Array.isArray(data.rows) ? data.rows : []
+    tagSearchRows.value = list
+    tagSearchTotal.value = Number(data.total) || list.length
+    for (const t of list) tagCountCache[t.name] = Number(t.count) || 0
+    if (Number(data.tagTotal)) facets.tagTotal = Number(data.tagTotal)
+  } catch (err) {
+    if (seq !== tagSearchSeq) return
+    tagSearchRows.value = []
+    tagSearchTotal.value = 0
+    tagSearchError.value = '标签搜索失败：' + ((err && err.message) || '请求失败')
+  } finally {
+    if (seq === tagSearchSeq) tagSearchLoading.value = false
   }
 }
 
@@ -680,7 +865,7 @@ function pickVideoType(v) {
   videoType.value = v
   // 「图文」和「≥N 段视频」互斥：图文帖本来就没有视频，两个一起选必然是 0 条
   if (v === 'image') minVideos.value = ''
-  loadPage(1)
+  applyFilterChange()
 }
 
 /** 视频数量下限（≥N 段） */
@@ -688,28 +873,23 @@ function pickMinVideos(v) {
   if (minVideos.value === v) return
   minVideos.value = v
   if (v && videoType.value === 'image') videoType.value = ''
-  loadPage(1)
+  applyFilterChange()
 }
 
 /** 方向（横屏/竖屏）：只筛已判定方向的条目 */
 function pickOrientation(v) {
   if (orientation.value === v) return
   orientation.value = v
-  loadPage(1)
+  applyFilterChange()
 }
 
 function pickCategory(name) {
   category.value = category.value === name ? '' : name
-  load(true)
-}
-
-function pickTag(name) {
-  tag.value = tag.value === name ? '' : name
-  load(true)
+  applyFilterChange()
 }
 
 function onSearch() {
-  load(true)
+  applyFilterChange()
 }
 
 function readLastSeen() {
@@ -794,12 +974,12 @@ function onWindowScroll() {
     // 滑回顶部时补上被推迟的那次刷新（此时重置不会把视口顶走）
     if (pendingAutoRefresh && el.scrollTop < 200) {
       pendingAutoRefresh = false
-      load(true)
+      reloadList()
       return
     }
     showTopBtn.value = el.scrollTop > 800
     // 往下：快到底自动加载更旧的
-    if (canShowMore.value && el.scrollHeight - el.scrollTop - el.clientHeight < 600) load(false)
+    if (canShowMore.value && el.scrollHeight - el.scrollTop - el.clientHeight < 600) loadMore()
     // 往上：快到顶自动加载更新的（和往下滑动一样的手感）
     if (userScrolled && nearListTop() && pageStart.value > 1
         && Date.now() > upCooldownUntil && Date.now() > suppressUpUntil) {
@@ -815,7 +995,8 @@ function onWindowScroll() {
  */
 async function loadNewer() {
   const target = pageStart.value - 1
-  if (target < 1 || loading.value) return
+  if (target < 1 || loading.value || userMode.value) return
+  const seq = ++listSeq
   loading.value = true
   try {
     const data = unwrap(await request({
@@ -823,20 +1004,9 @@ async function loadNewer() {
       method: 'get',
       silent: true,
       headers: ownerHeaders(),
-      params: {
-        source: SOURCE,
-        page: target,
-        size: size.value,
-        q: q.value || undefined,
-        category: category.value || undefined,
-        tag: tag.value || undefined,
-        tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-        dateFrom: dateBounds().from,
-        dateTo: dateBounds().to,
-          videoType: dateBounds().videoType,
-          minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-      }
+      params: filterParams({ page: target, size: size.value })
     })) || {}
+    if (seq !== listSeq) return
     const list = Array.isArray(data.rows) ? data.rows : []
     if (!list.length) {
       pageStart.value = 1
@@ -849,6 +1019,7 @@ async function loadNewer() {
       // eslint-disable-next-line no-await-in-loop
       await new Promise((r) => setTimeout(r, 50))
     }
+    if (seq !== listSeq) return
     // 锚点在"请求已回、DOM 还没改"的这一刻量，才是用户当前真正看到的画面。
     // 若在发请求前量，用的是 300ms 前的旧位置：用户这期间已往上滚了一段，
     // 补偿会把视口拽回旧位置，看起来就是内容突然往下跳了一屏。
@@ -895,9 +1066,10 @@ async function loadNewer() {
     }
     ;[80, 250, 600, 1200].forEach((ms) => setTimeout(settle, ms))
   } catch (err) {
-    errorText.value = '加载更新内容失败：' + ((err && err.message) || '')
+    if (seq !== listSeq) return
+    listError.value = '加载更新内容失败：' + ((err && err.message) || '')
   } finally {
-    loading.value = false
+    if (seq === listSeq) loading.value = false
   }
 }
 
@@ -905,7 +1077,8 @@ async function loadNewer() {
 async function backToLatest() {
   // 用户自己要回最新：取消进行中的位置守卫，别再把他拉回旧位置
   alignToken += 1
-  await loadPage(1)
+  if (userMode.value) await loadUserList(userFilter.value, false)
+  else await loadPage(1)
   try { window.localStorage.removeItem(ANCHOR_KEY) } catch (err) { /* 忽略 */ }
   anchorRestored.value = null
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -918,6 +1091,10 @@ async function backToLatest() {
 async function focusPost(id, opts) {
   const target = Number(id)
   if (!target) return false
+  if (userMode.value) {
+    ElMessage.info('收藏/浏览记录模式下不支持定位，请先切回「全部」')
+    return false
+  }
   const flash = !(opts && opts.silent)
   let found = rows.value.find((r) => Number(r.id) === target)
   if (!found) {
@@ -926,26 +1103,26 @@ async function focusPost(id, opts) {
       method: 'get',
       silent: true,
       headers: ownerHeaders(),
-      params: {
-        postId: target,
-        source: SOURCE,
-        size: size.value,
-        category: category.value || undefined,
-        tag: tag.value || undefined,
-        tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-        dateFrom: dateBounds().from,
-        dateTo: dateBounds().to,
-          videoType: dateBounds().videoType,
-          minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-      }
+      params: filterParams({ postId: target, size: size.value })
     })) || {}
+    if (loc.found === false) {
+      ElMessage.warning('这条内容不在当前筛选结果里')
+      if (page.value !== 1 || pageStart.value !== 1) await loadPage(1)
+      return false
+    }
     const targetPage = Number(loc.page) || 1
-    if (targetPage !== page.value) await loadPage(targetPage)
+    if (targetPage !== page.value) {
+      const ok = await loadPage(targetPage)
+      if (!ok) return false
+    }
     found = rows.value.find((r) => Number(r.id) === target)
   }
   await nextTick()
   const el = document.querySelector('[data-post-id="' + target + '"]')
-  if (!el) return false
+  if (!el) {
+    ElMessage.warning('定位失败，没有找到这条内容')
+    return false
+  }
   // 按保存时的视口偏移对齐（不固定居中）：原来停在屏幕上方，回去也应该在屏幕上方。
   // 注意"回去"之后上方会出现「当前从第 N 页开始」「已回到上次浏览的位置」等提示条，
   // 它们插进来会把内容顶下去；封面图解码后高度也会变。所以对齐要在接下来的 1 秒里反复做，
@@ -982,36 +1159,30 @@ function alignToTarget(id, wantTop, durationMs) {
 
 /** 加载指定页（替换当前列表）：跳转定位用，避免为目标翻十几页 */
 async function loadPage(target) {
+  const seq = ++listSeq
   loading.value = true
-  errorText.value = ''
+  loadingMore.value = false
+  listError.value = ''
   try {
     const data = unwrap(await request({
       url: '/tool/web/posts',
       method: 'get',
       silent: true,
       headers: ownerHeaders(),
-      params: {
-        source: SOURCE,
-        page: target,
-        size: size.value,
-        q: q.value || undefined,
-        category: category.value || undefined,
-        tag: tag.value || undefined,
-        tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-        dateFrom: dateBounds().from,
-        dateTo: dateBounds().to,
-          videoType: dateBounds().videoType,
-          minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-      }
+      params: filterParams({ page: target, size: size.value })
     })) || {}
+    if (seq !== listSeq) return false
     rows.value = Array.isArray(data.rows) ? data.rows : []
     total.value = Number(data.total) || 0
     page.value = target
     pageStart.value = target
+    return true
   } catch (err) {
-    errorText.value = '跳转失败：' + ((err && err.message) || '')
+    if (seq !== listSeq) return false
+    listError.value = '跳转失败：' + ((err && err.message) || '')
+    return false
   } finally {
-    loading.value = false
+    if (seq === listSeq) loading.value = false
   }
 }
 
@@ -1063,6 +1234,10 @@ function readAnchor() {
 async function restoreAnchor() {
   const anchor = lastAnchor.value || readAnchor()
   if (!anchor || !anchor.id || locating.value) return
+  if (userMode.value) {
+    ElMessage.info('收藏/浏览记录模式下不支持定位，请先切回「全部」')
+    return
+  }
   locating.value = true
   try {
     const found = rows.value.find((r) => Number(r.id) === Number(anchor.id))
@@ -1072,25 +1247,25 @@ async function restoreAnchor() {
         method: 'get',
         silent: true,
         headers: ownerHeaders(),
-        params: {
-          postId: anchor.id,
-          source: SOURCE,
-          size: size.value,
-          category: category.value || undefined,
-          tag: tag.value || undefined,
-          tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-          dateFrom: dateBounds().from,
-          dateTo: dateBounds().to,
-          videoType: dateBounds().videoType,
-          minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-        }
+        params: filterParams({ postId: anchor.id, size: size.value })
       })) || {}
+      if (loc.found === false) {
+        ElMessage.warning('上次浏览的位置不在当前筛选结果里')
+        if (page.value !== 1 || pageStart.value !== 1) await loadPage(1)
+        return
+      }
       const targetPage = Number(loc.page) || 1
-      if (targetPage > 1) await loadPage(targetPage)
+      if (targetPage !== page.value) {
+        const ok = await loadPage(targetPage)
+        if (!ok) return
+      }
     }
     await nextTick()
     const el = document.querySelector('[data-post-id="' + anchor.id + '"]')
-    if (!el) return
+    if (!el) {
+      ElMessage.warning('没有找到上次浏览的位置（可能已被筛选条件排除）')
+      return
+    }
     const offset = Number(anchor.top) || 0
     window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - offset), behavior: 'auto' })
     el.classList.add('mr-hit')
@@ -1228,6 +1403,10 @@ async function scrollToTop() {
 async function gotoLastSeen() {
   const target = lastSeen.value
   if (!target || locating.value) return
+  if (userMode.value) {
+    ElMessage.info('收藏/浏览记录模式下不支持定位，请先切回「全部」')
+    return
+  }
   locating.value = true
   try {
     let found = rows.value.find((r) => Number(r.id) === Number(target.id))
@@ -1237,21 +1416,18 @@ async function gotoLastSeen() {
         method: 'get',
         silent: true,
         headers: ownerHeaders(),
-        params: {
-          postId: target.id,
-          source: SOURCE,
-          size: size.value,
-          category: category.value || undefined,
-          tag: tag.value || undefined,
-          tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-          dateFrom: dateBounds().from,
-          dateTo: dateBounds().to,
-          videoType: dateBounds().videoType,
-          minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-        }
+        params: filterParams({ postId: target.id, size: size.value })
       })) || {}
+      if (loc.found === false) {
+        ElMessage.warning('上次那条不在当前筛选结果里')
+        if (page.value !== 1 || pageStart.value !== 1) await loadPage(1)
+        return
+      }
       const targetPage = Number(loc.page) || 1
-      await loadPage(targetPage)
+      if (targetPage !== page.value || pageStart.value !== targetPage) {
+        const ok = await loadPage(targetPage)
+        if (!ok) return
+      }
       found = rows.value.find((r) => Number(r.id) === Number(target.id))
     }
     await nextTick()
@@ -1263,8 +1439,11 @@ async function gotoLastSeen() {
       lastSeen.value = null
       try { window.localStorage.removeItem(LAST_SEEN_KEY) } catch (err) { /* 忽略 */ }
     } else {
-      errorText.value = '没找到上次那条（可能已被筛选条件排除）'
+      ElMessage.warning('没找到上次那条（可能已被筛选条件排除）')
+      if (page.value !== 1 || pageStart.value !== 1) await loadPage(1)
     }
+  } catch (err) {
+    ElMessage.error('定位失败：' + ((err && err.message) || '网络异常'))
   } finally {
     locating.value = false
   }
@@ -1424,27 +1603,62 @@ const visibleRows = computed(() => {
 async function pickUserFilter(v) {
   const next = userFilter.value === v ? '' : v
   userFilter.value = next
+  dateJumped.value = ''
+  if (!dateAsFilter.value) {
+    dateFrom.value = ''
+    dateTo.value = ''
+    datePickerValue.value = null
+  }
   if (next === 'fav' || next === 'seen') {
-    await loadUserList(next)
+    await loadUserList(next, false)
   } else {
-    load(true)
+    await load(true)
   }
 }
 
-async function loadUserList(kind) {
-  loading.value = true
-  errorText.value = ''
+/** 收藏 / 浏览记录：服务端分页（60 条/页）+ 当前全部筛选 */
+async function loadUserList(kind, append = false) {
+  if (append && (loading.value || loadingMore.value)) return
+  const target = append ? userPage.value + 1 : 1
+  const seq = ++listSeq
+  if (append) loadingMore.value = true
+  else { loading.value = true; loadingMore.value = false; listError.value = '' }
   try {
-    const data = unwrap(await fetchUserItems(kind, 1, 60)) || {}
-    rows.value = Array.isArray(data.rows) ? data.rows : []
+    const data = unwrap(await fetchUserItems(kind, target, USER_PAGE_SIZE, filterParams())) || {}
+    if (seq !== listSeq) return
+    const list = Array.isArray(data.rows) ? data.rows : []
+    if (append) {
+      const seen = new Set(rows.value.map((r) => String(r.id)))
+      rows.value = rows.value.concat(list.filter((r) => !seen.has(String(r.id))))
+    } else {
+      rows.value = list
+    }
     total.value = Number(data.total) || 0
-    page.value = 1
+    userPage.value = target
+    page.value = target
+    pageStart.value = 1
   } catch (err) {
-    rows.value = []
-    errorText.value = '加载失败：' + ((err && err.message) || '')
+    if (seq !== listSeq) return
+    if (!append) rows.value = []
+    listError.value = (append ? '加载更多失败：' : '加载失败：') + ((err && err.message) || '请求失败')
   } finally {
-    loading.value = false
+    if (seq === listSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
+}
+
+function loadMore() {
+  if (loading.value || loadingMore.value || !canShowMore.value) return
+  if (userMode.value) loadUserList(userFilter.value, true)
+  else load(false)
+}
+
+function retryList() {
+  listError.value = ''
+  if (userMode.value) loadUserList(userFilter.value, false)
+  else load(true)
 }
 
 /** 详情弹层里收藏后，列表的星标要跟着变：关掉弹层就重拉一次标记 */
@@ -1479,8 +1693,8 @@ function saveListState(anchorInfo) {
     filters: {
       q: q.value,
       category: category.value,
-      tag: tag.value,
       tags: tagsSelected.value.slice(),
+      userFilter: userFilter.value,
       dateFrom: dateFrom.value,
       dateTo: dateTo.value,
       dateMode: dateMode.value,
@@ -1519,8 +1733,9 @@ function applySnapshotFilters(f) {
   const setStr = (ref, v) => { if (typeof v === 'string') ref.value = v }
   setStr(q, f.q)
   setStr(category, f.category)
-  setStr(tag, f.tag)
-  if (Array.isArray(f.tags)) tagsSelected.value = f.tags.filter((x) => typeof x === 'string')
+  const legacyTag = typeof f.tag === 'string' && f.tag ? [f.tag] : []
+  const mergedTags = [...(Array.isArray(f.tags) ? f.tags.filter((x) => typeof x === 'string') : []), ...legacyTag]
+  tagsSelected.value = Array.from(new Set(mergedTags)).slice(0, 20)
   setStr(dateFrom, f.dateFrom)
   setStr(dateTo, f.dateTo)
   setStr(dateMode, f.dateMode)
@@ -1530,6 +1745,7 @@ function applySnapshotFilters(f) {
   setStr(orientation, f.orientation)
   if (typeof f.dateAsFilter === 'boolean') dateAsFilter.value = f.dateAsFilter
   if (f.datePickerValue !== undefined) datePickerValue.value = f.datePickerValue
+  if (typeof f.userFilter === 'string' && ['', 'fav', 'seen', 'unseen'].includes(f.userFilter)) userFilter.value = f.userFilter
 }
 
 function readListState() {
@@ -1699,6 +1915,7 @@ let pendingAutoRefresh = false
 
 async function autoRefresh() {
   if (typeof window === 'undefined') return
+  if (userMode.value) return
   if (refreshTimer) return
   let last = 0
   try {
@@ -1715,6 +1932,7 @@ async function autoRefresh() {
   request({ url: '/tool/web/refresh', method: 'post', params: { quick: 1 }, silent: true }).catch(() => {})
   refreshTimer = setTimeout(() => {
     refreshTimer = null
+    if (userMode.value) return
     // 只在「还停在列表顶部、且没有往下翻出更多页」时整体重置。
     // load(true) 会把 rows 砍回第 1 页（实测 120 条 -> 24 条，视口被顶走 5000+ 像素，
     // 手机上表现出来就是"莫名回到顶部"）。已经往下翻过就不动，等用户自己回来再刷。
@@ -1755,11 +1973,17 @@ onMounted(async () => {
   // 快照能不能用已经在 setup 里算过（bootRestore）：不能用就根本不进这个分支，
   // 也就不会留下骨架屏状态（以前无快照的返回会永久卡在骨架上）。
   const snapshot = bootRestore ? bootSnapshot : null
+  if (snapshot) applySnapshotFilters(snapshot.filters)
+  if (snapshot && userMode.value) {
+    clearListState()
+    restoring.value = false
+    await loadUserList(userFilter.value, false)
+    autoRefresh()
+    return
+  }
   if (snapshot) {
     restoring.value = true
     try {
-      // 先回填筛选条件：它决定接下来按什么数据集取数，也决定 chip 的选中态。
-      applySnapshotFilters(snapshot.filters)
       clearListState()
       const from = Math.max(1, Number(snapshot.pageStart) || 1)
       const to = Math.max(from, Number(snapshot.page) || from)
@@ -1789,19 +2013,7 @@ onMounted(async () => {
           method: 'get',
           silent: true,
           headers: ownerHeaders(),
-          params: {
-            source: SOURCE,
-            page: n,
-            size: size.value,
-            q: q.value || undefined,
-            category: category.value || undefined,
-            tag: tag.value || undefined,
-            tags: tagsSelected.value.length ? tagsSelected.value.join(',') : undefined,
-            dateFrom: dateBounds().from,
-            dateTo: dateBounds().to,
-            videoType: dateBounds().videoType,
-            minVideos: dateBounds().minVideos, orientation: orientation.value || undefined
-          }
+          params: filterParams({ page: n, size: size.value })
         }).catch(() => null)))
         const collected = []
         for (const res of pageResults) {
@@ -1861,7 +2073,8 @@ onMounted(async () => {
     return
   }
 
-  await load(true)
+  if (userMode.value) await loadUserList(userFilter.value, false)
+  else await load(true)
   autoRefresh()
   await nextTick()
 
@@ -1891,10 +2104,31 @@ onBeforeUnmount(() => {
   if (scrollTimer) window.clearTimeout(scrollTimer)
   if (restoreGuardTimer) window.clearTimeout(restoreGuardTimer)
   if (anchorTimer) window.clearTimeout(anchorTimer)
+  if (tagSearchTimer) window.clearTimeout(tagSearchTimer)
+  if (dayCountsTimer) window.clearTimeout(dayCountsTimer)
   if (dlTimer) clearInterval(dlTimer)
+  listSeq += 1
+  facetsSeq += 1
+  tagSearchSeq += 1
+  dayCountsSeq += 1
 })
 
 watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请求 */ })
+watch(tagQuery, () => {
+  if (tagDrawer.value) scheduleTagSearch()
+})
+watch(tagDrawer, (open) => {
+  if (open) {
+    scheduleTagSearch()
+    return
+  }
+  if (tagSearchTimer) { clearTimeout(tagSearchTimer); tagSearchTimer = 0 }
+  tagSearchSeq += 1
+  tagSearchLoading.value = false
+})
+watch(calOpen, (open) => {
+  if (open && calMonth.value && (!monthCounts[calMonth.value] || dayCountsError.value)) loadDayCounts(calMonth.value)
+})
 </script>
 
 <template>
@@ -2013,6 +2247,11 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
               @pick="onCalendarPick"
               @month="onCalendarMonth"
             />
+            <p v-if="dayCountsError" class="mr-drawer-hint mr-err">
+              {{ dayCountsError }}
+              <button type="button" class="mr-chip mr-chip-sm" @click="loadDayCounts(calMonth)">重试</button>
+            </p>
+            <p v-else-if="dayCountsLoading" class="mr-drawer-hint">正在统计本月每天的数量…</p>
             <div class="mr-cal-foot">
               <label class="mr-cal-filter">
                 <input v-model="dateAsFilter" type="checkbox" @change="onDateFilterToggle" />
@@ -2039,13 +2278,18 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
         <!-- 标签也是"筛选条件"，和日期/收藏放在同一层 -->
         <div v-if="facets.tags.length" class="mr-tags-mobile">
           <button type="button" class="mr-chip mr-chip-sm" @click="tagDrawer = true">
-            标签{{ tagsSelected.length ? '（已选 ' + tagsSelected.length + '）' : '（' + facets.tags.length + '）' }}
+            标签{{ tagsSelected.length ? '（已选 ' + tagsSelected.length + '）' : '（' + tagTotalDisplay + '）' }}
           </button>
           <button v-if="tagsSelected.length" type="button" class="mr-chip mr-chip-sm mr-chip-clear" @click="clearTags">
             清空已选
           </button>
         </div>
         </div>
+      </div>
+
+      <div v-if="facetsError" class="mr-resume">
+        <span class="mr-resume-text mr-err">{{ facetsError }}</span>
+        <button type="button" class="mr-chip mr-chip-date" @click="loadFacets">重试</button>
       </div>
 
       <div v-if="facets.tags.length" class="mr-tags">
@@ -2060,7 +2304,7 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
           #{{ t.name }}
         </button>
         <button type="button" class="mr-chip mr-chip-sm mr-chip-more" @click="tagDrawer = true">
-          更多标签（{{ facets.tags.length }}）…
+          搜索全部标签（{{ tagTotalDisplay }}）…
         </button>
         <button
           v-if="tagsSelected.length"
@@ -2168,9 +2412,28 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
       <!-- 标签抽屉：搜索 + 多选（包含任一即可）+ 逐个屏蔽 -->
       <el-drawer v-model="tagDrawer" title="标签" :size="drawerSize" :append-to-body="true">
         <div class="mr-drawer">
-          <input v-model="tagQuery" class="mr-drawer-search" type="search" placeholder="搜索标签…" />
+          <input v-model="tagQuery" class="mr-drawer-search" type="search" placeholder="搜索全部标签…" />
           <p class="mr-drawer-hint">
-            已选 {{ tagsSelected.length }} 个（包含任一即命中）· 已屏蔽 {{ blockedTags.length }} 个
+            已选 {{ tagsSelected.length }} 个（包含任一即命中）· 已屏蔽 {{ blockedTags.length }} 个 · 共 {{ tagTotalDisplay }} 个标签
+          </p>
+          <template v-if="tagsSelected.length">
+            <h4 class="mr-drawer-sub">已选标签</h4>
+            <div class="mr-drawer-tags">
+              <span v-for="t in selectedTagObjects" :key="'s' + t.name" class="mr-drawer-tag on">
+                <button type="button" class="mr-drawer-pick" @click="toggleTag(t.name)">
+                  #{{ t.name }} <em v-if="t.count !== null">{{ t.count }}</em>
+                </button>
+                <button type="button" class="mr-drawer-block" :disabled="blockingTag === t.name" @click="toggleBlockTag(t.name)">屏蔽</button>
+              </span>
+            </div>
+          </template>
+          <p v-if="tagSearchLoading" class="mr-drawer-hint">搜索中…</p>
+          <p v-else-if="tagSearchError" class="mr-drawer-hint mr-err">
+            {{ tagSearchError }}
+            <button type="button" class="mr-chip mr-chip-sm" @click="runTagSearch()">重试</button>
+          </p>
+          <p v-else-if="tagQuery.trim() && tagSearchRows.length" class="mr-drawer-hint">
+            匹配 {{ tagSearchTotal }} 个标签{{ tagSearchTotal > tagSearchRows.length ? '，显示前 ' + tagSearchRows.length + ' 个' : '' }}
           </p>
           <div class="mr-drawer-tags">
             <span v-for="t in drawerTags" :key="t.name" class="mr-drawer-tag" :class="{ on: tagsSelected.includes(t.name) }">
@@ -2180,33 +2443,41 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
               <button
                 type="button"
                 class="mr-drawer-block"
+                :disabled="blockingTag === t.name"
                 :title="blockedTags.includes(t.name) ? '取消屏蔽' : '屏蔽这个标签'"
                 @click="toggleBlockTag(t.name)"
               >
                 {{ blockedTags.includes(t.name) ? '取消屏蔽' : '屏蔽' }}
               </button>
             </span>
-            <p v-if="!drawerTags.length" class="mr-drawer-hint">没有匹配的标签</p>
+            <p v-if="!drawerTags.length && !tagSearchLoading && !tagSearchError" class="mr-drawer-hint">
+              {{ tagQuery.trim() ? '没有匹配的标签' : '暂无标签' }}
+            </p>
           </div>
           <template v-if="blockedTags.length">
             <h4 class="mr-drawer-sub">已屏蔽（列表里不再出现）</h4>
             <div class="mr-drawer-tags">
               <span v-for="b in blockedTags" :key="b" class="mr-drawer-tag blocked">
                 <button type="button" class="mr-drawer-pick" @click="toggleBlockTag(b)">#{{ b }}</button>
-                <button type="button" class="mr-drawer-block" @click="toggleBlockTag(b)">取消屏蔽</button>
+                <button type="button" class="mr-drawer-block" :disabled="blockingTag === b" @click="toggleBlockTag(b)">取消屏蔽</button>
               </span>
             </div>
           </template>
         </div>
       </el-drawer>
 
-      <p v-if="errorText" class="mr-state mr-err">{{ errorText }}</p>
+      <div v-if="listError" class="mr-resume">
+        <span class="mr-resume-text mr-err">{{ listError }}</span>
+        <button type="button" class="mr-chip mr-chip-date" @click="retryList">重试</button>
+        <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="listError = ''">×</button>
+      </div>
       <!-- 只有"一条都没有"时才用整页占位；已经有内容时加载更多/更新，
            绝不能把列表卸载掉：文档会瞬间塌陷，滚动位置被浏览器钳到顶部 -->
-      <p v-else-if="loading && !rows.length" class="mr-state">加载中…</p>
-      <p v-else-if="!rows.length" class="mr-state">
-        {{ userFilter === 'fav' ? '还没有收藏——点卡片右上角的 ☆ 收藏' : (userFilter === 'seen' ? '还没有浏览记录' : '没有匹配的条目') }}
+      <p v-if="loading && !rows.length" class="mr-state">加载中…</p>
+      <p v-else-if="!rows.length && !listError" class="mr-state">
+        {{ emptyHint }}
       </p>
+      <p v-else-if="!rows.length" class="mr-state">加载失败，请重试</p>
       <p v-else-if="!visibleRows.length" class="mr-state">这一页都看过了，继续「加载更多」吧</p>
 
       <!-- 网格 / 海报 -->
@@ -2267,8 +2538,8 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
 
       <!-- 触底会自动加载；按钮保留，作为自动加载失效时的兜底与"还有多少"的提示 -->
       <div class="mr-more">
-        <button v-if="canShowMore && userFilter !== 'fav' && userFilter !== 'seen'" type="button" class="mr-btn" :disabled="loadingMore" @click="load(false)">
-          {{ loadingMore ? '正在加载更多…' : '加载更多（' + rows.length + ' / ' + total + '）' }}
+        <button v-if="canShowMore" type="button" class="mr-btn" :disabled="loadingMore" @click="loadMore">
+          {{ loadingMore ? '正在加载更多…' : '加载更多（已加载 ' + rows.length + ' / 共 ' + total + ' 条）' }}
         </button>
         <span v-else-if="rows.length" class="mr-done">已全部加载（{{ total }} 条）</span>
       </div>
@@ -2383,8 +2654,6 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
         <div class="mr-sheet-head">
           <span class="mr-sheet-title">条目详情</span>
           <span class="mr-sheet-tools">
-            <!-- 详情组件用 Teleport 往这里投送「收藏」「去源站看」 -->
-            <span id="mr-sheet-actions" class="mr-sheet-actions"></span>
             <button type="button" class="mr-btn mr-btn-sm" @click="openFullPage">展开整页</button>
             <button type="button" class="mr-btn mr-btn-sm" @click="closeSheet()">关闭</button>
           </span>
@@ -2901,4 +3170,3 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
   .mr-skel-line { width: 140px; margin-bottom: 10px; }
 }
 </style>
-

@@ -17,20 +17,6 @@
     <template v-else-if="row">
       <div class="md-layout">
         <!-- 左：播放器 / 视频切换 -->
-        <!-- 收藏 / 去源站看：投送到弹窗顶部工具行（和「展开整页」「关闭」并排） -->
-        <Teleport v-if="!standalone" to="#mr-sheet-actions" defer>
-          <button
-            type="button"
-            class="md-btn md-btn-top"
-            :class="{ 'md-btn-on': isFav }"
-            :disabled="!row.id || favBusy"
-            @click="toggleFavHere"
-          >
-            {{ isFav ? '★ 已收藏' : '☆ 收藏' }}
-          </button>
-          <a class="md-btn md-btn-top" :href="row.url" target="_blank" rel="noreferrer">去源站看</a>
-        </Teleport>
-
         <aside class="md-side" ref="sideRef">
           <!-- 多个视频时直接在左侧纵向排开，不用标签切换：
                切换会把"这一条到底有几段"藏起来，也不方便对照着看 -->
@@ -58,10 +44,16 @@
               <!-- 字幕状态区：无 / 生成中 / 成功（不显示）/ 失败；成功时字幕直接进播放器齿轮 -->
               <div v-if="subViews[i]" class="md-sub">
                 <template v-if="subViews[i].kind === 'idle'">
-                  <button type="button" class="md-vbtn md-sub-btn" :disabled="subViews[i].busy" @click="buildSub(i)">
-                    生成双语字幕（约 20 分钟）
+                  <button
+                    type="button"
+                    class="md-vbtn md-sub-btn"
+                    :disabled="subViews[i].busy"
+                    title="本机识别 + 翻译，约 20 分钟；生成完自动出现在播放器齿轮「字幕」里"
+                    @click="buildSub(i)"
+                  >
+                    生成字幕
                   </button>
-                  <span class="md-sub-hint">本机识别 + 翻译，生成完自动出现在齿轮「字幕」里</span>
+                  <span class="md-sub-hint">约 20 分钟 · 生成后出现在播放器齿轮「字幕」</span>
                 </template>
                 <template v-else-if="subViews[i].kind === 'running'">
                   <span class="md-sub-txt">字幕生成中 {{ subViews[i].progress }}%</span>
@@ -84,6 +76,16 @@
           <div v-else class="md-player-wait" aria-hidden="true"></div>
 
           <div class="md-actions">
+            <button
+              type="button"
+              class="md-btn md-btn-fav"
+              :class="{ 'md-btn-on': isFav }"
+              :disabled="!row.id || favBusy"
+              @click="toggleFavHere"
+            >
+              {{ isFav ? '★ 已收藏' : '☆ 收藏' }}
+            </button>
+            <a v-if="row.url" class="md-btn" :href="row.url" target="_blank" rel="noreferrer">去源站看</a>
             <!-- 整帖下载：多段打 zip、单段直接下单文件（齿轮里的「下载这一段」已下线，后端只有整帖口径） -->
             <button type="button" class="md-btn" :disabled="downloadBusy" @click="openSaveDialog()">
               {{ downloadBusy ? '下载中 ' + downloadPercent + '%' : (videoCount > 1 ? '⬇ 批量下载（' + videoCount + ' 段）' : '⬇ 下载') }}
@@ -95,37 +97,81 @@
         <section class="md-main">
           <!-- standalone（整页）时标题/标签/日期已经在页面头部渲染，这里不再重复 -->
           <template v-if="!standalone">
-            <h1 class="md-title md-hero-title">{{ row.title }}</h1>
-            <div class="md-tags">
-              <span v-for="t in (row.tags || [])" :key="t" class="md-tag">#{{ t }}</span>
+            <h1 class="md-title md-hero-title" :title="row.title">{{ row.title }}</h1>
+            <div v-if="allTags.length" class="md-tags">
+              <span v-for="t in visibleTags" :key="t" class="md-tag">#{{ t }}</span>
+              <button
+                v-if="allTags.length > TAG_PREVIEW_LIMIT"
+                type="button"
+                class="md-tag-more"
+                @click="tagsExpanded = !tagsExpanded"
+              >
+                {{ tagsExpanded ? '收起' : '+' + (allTags.length - TAG_PREVIEW_LIMIT) }}
+              </button>
             </div>
             <p class="md-meta">{{ row.category }} · {{ row.publishedAt }} · 源站 id {{ row.sourceId }}</p>
           </template>
 
           <div class="md-content">
             <template v-for="(item, i) in layout" :key="i">
-              <p v-if="item.type === 'text'" class="md-p">{{ item.text }}</p>
-              <div v-else-if="item.type === 'images'" class="md-gallery">
-                <a
-              v-for="(im, j) in item.items"
-              :key="j"
-              class="md-gcell"
-              :href="im"
-              target="_blank"
-              rel="noreferrer"
-              @click.prevent="openLightbox(im)"
-            >
-                  <img :src="im" alt="" loading="lazy" />
+              <template v-if="item.type === 'text'">
+                <p class="md-p" :class="{ 'md-clamp': isLongText(item.text) && !textExpanded[i] }">{{ item.text }}</p>
+                <button
+                  v-if="isLongText(item.text)"
+                  type="button"
+                  class="md-text-more"
+                  @click="textExpanded[i] = !textExpanded[i]"
+                >
+                  {{ textExpanded[i] ? '收起' : '展开全文' }}
+                </button>
+              </template>
+              <template v-else-if="item.type === 'images'">
+                <div class="md-gallery-head">
+                  <span class="md-gallery-title">图集 · {{ item.items.length }} 张</span>
                   <button
+                    v-if="item.items.length > GALLERY_PREVIEW"
                     type="button"
-                    class="md-gdl"
-                    title="保存这张图"
-                    @click.stop.prevent="openImageSave(im)"
+                    class="md-text-more md-gallery-toggle"
+                    @click="galleryExpanded = !galleryExpanded"
                   >
-                    ⬇
+                    {{ galleryExpanded ? '收起' : '查看全部' }}
                   </button>
-                </a>
-              </div>
+                </div>
+                <div class="md-gallery" :class="{ 'is-preview': !galleryExpanded && item.items.length > GALLERY_PREVIEW }">
+                  <a
+                    v-for="(im, j) in (galleryExpanded ? item.items : item.items.slice(0, GALLERY_PREVIEW))"
+                    :key="j"
+                    class="md-gcell"
+                    :href="im"
+                    target="_blank"
+                    rel="noreferrer"
+                    @click.prevent="openLightbox(im)"
+                  >
+                    <img :src="im" alt="" loading="lazy" />
+                    <button
+                      type="button"
+                      class="md-gdl"
+                      title="保存这张图"
+                      @click.stop.prevent="openImageSave(im)"
+                    >
+                      ⬇
+                    </button>
+                  </a>
+                  <button
+                    v-if="!galleryExpanded && item.items.length > GALLERY_PREVIEW"
+                    type="button"
+                    class="md-gmore"
+                    title="查看全部图片"
+                    @click="galleryExpanded = true"
+                  >
+                    <img :src="item.items[GALLERY_PREVIEW]" alt="" loading="lazy" />
+                    <span class="md-gmore-mask">
+                      <b>+{{ item.items.length - GALLERY_PREVIEW }}</b>
+                      <em>查看全部 {{ item.items.length }} 张</em>
+                    </span>
+                  </button>
+                </div>
+              </template>
             </template>
             <p v-if="!layout.length" class="md-state">正在抓取这条的正文与图集，通常 5–10 秒…（索引条目）</p>
           </div>
@@ -220,6 +266,50 @@ const favBusy = ref(false)
 /** 本地保存/批量下载进度 */
 const downloadBusy = ref(false)
 const downloadPercent = ref(0)
+
+/* ---------- 详情排版状态（标签/正文折叠、图集预览） ---------- */
+const TAG_PREVIEW_LIMIT = 8
+const GALLERY_PREVIEW = 3
+const tagsExpanded = ref(false)
+const galleryExpanded = ref(false)
+const textExpanded = reactive({})
+
+function isLongText(text) {
+  const s = String(text || '')
+  return s.length > 140 || s.split('\n').length > 4
+}
+
+/**
+ * 正文里的「关键词：…」与标题下的标签大量重复：把其中的标签提取出来并入标签行，
+ * 正文不再重复展示这一行（额外的标签仍保留，不会丢信息）。
+ */
+const keywordTags = computed(() => {
+  const out = []
+  const seen = new Set()
+  for (const b of ((row.value && row.value.blocks) || [])) {
+    if (!b || b.type !== 'text' || !/^\s*关键词\s*[：:]/.test(String(b.text || ''))) continue
+    const matches = String(b.text).match(/#[^\s#]+/g) || []
+    for (const m of matches) {
+      const t = m.slice(1).trim()
+      if (t && !seen.has(t)) { seen.add(t); out.push(t) }
+    }
+  }
+  return out
+})
+
+const allTags = computed(() => {
+  const seen = new Set()
+  const out = []
+  const base = (row.value && row.value.tags) || []
+  const extra = props.standalone ? [] : keywordTags.value
+  for (const t of [...base, ...extra]) {
+    const s = String(t || '').trim()
+    if (s && !seen.has(s)) { seen.add(s); out.push(s) }
+  }
+  return out
+})
+
+const visibleTags = computed(() => (tagsExpanded.value ? allTags.value : allTags.value.slice(0, TAG_PREVIEW_LIMIT)))
 
 /* ---------------- 保存（本地）与下载记录 ---------------- */
 const saveDialog = ref(false)
@@ -908,9 +998,19 @@ const layout = computed(() => {
       gallery.items.push(b.url)
       continue
     }
-    if (b.type === 'text' && b.text) out.push({ type: 'text', text: b.text })
+    if (b.type === 'text' && b.text) {
+      // 弹窗里把「关键词：…」并入标签行；独立页头部标签由父组件渲染，仍保留原文
+      if (!props.standalone && /^\s*关键词\s*[：:]/.test(String(b.text)) && /#[^\s#]+/.test(String(b.text))) continue
+      out.push({ type: 'text', text: b.text })
+    }
   }
   return out
+})
+
+watch(() => row.value && row.value.id, () => {
+  tagsExpanded.value = false
+  galleryExpanded.value = false
+  Object.keys(textExpanded).forEach((k) => delete textExpanded[k])
 })
 
 onMounted(() => {
@@ -964,7 +1064,6 @@ watch(() => [props.postId, props.post], load)
 .md-vbar-label { white-space: nowrap; }
 .md-vdl { padding: 3px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.06); color: #fff; font-size: 12px; line-height: 1.5; cursor: pointer; }
 .md-vdl:hover { background: rgba(255,255,255,.16); border-color: #fff; }
-.md-btn-top { padding: 4px 10px; font-size: 12.5px; }
 .md-video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
 .md-player-body { aspect-ratio: 16 / 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #9aa4b2; font-size: 12.5px; text-align: center; padding: 0 16px; }
 .md-play { width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center; color: #e8ecf2; font-size: 18px; }
@@ -975,23 +1074,31 @@ watch(() => [props.postId, props.post], load)
 .md-vbtn { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--el-border-color); background: transparent; color: var(--el-text-color-regular); font-size: 12px; cursor: pointer; }
 .md-vbtn.on { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 
-.md-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.md-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .md-btn { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--el-border-color); background: transparent; color: var(--el-text-color-regular); font-size: 13px; cursor: pointer; text-decoration: none; }
+.md-actions .md-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .md-btn:disabled { opacity: .6; cursor: default; }
 .md-btn-on { color: #ffd479; border-color: rgba(255,212,121,.6); }
 
-.md-title { margin: 0 0 8px; font-size: 20px; line-height: 1.5; }
-.md-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.md-title { margin: 0 0 8px; font-size: 22px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.md-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .md-tag { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; background: var(--el-fill-color-light); color: var(--el-text-color-regular); }
+.md-tag-more { padding: 2px 9px; border-radius: 999px; border: 1px dashed var(--el-border-color); background: transparent; color: var(--el-text-color-secondary); font-size: 11.5px; line-height: 1.5; cursor: pointer; }
+.md-tag-more:hover { color: var(--el-color-primary); border-color: var(--el-color-primary); }
 .md-meta { margin: 8px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 
 .md-content { margin-top: 16px; }
 .md-p { margin: 0 0 12px; line-height: 1.85; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.md-p.md-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 6px; }
+.md-text-more { display: inline-block; margin: 0 0 12px; padding: 0; border: 0; background: transparent; color: var(--el-color-primary); font-size: 12.5px; cursor: pointer; }
+.md-text-more:hover { text-decoration: underline; }
+.md-gallery-toggle { margin: 0; }
 
 /* 图片墙：多列瀑布流，保持原始比例不裁切（源站图多为 800×1200 竖版） */
 .md-gcell { position: relative; }
 .md-gdl { position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; display: none; place-items: center; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.62); color: #fff; font-size: 13px; cursor: pointer; }
 .md-gcell:hover .md-gdl { display: grid; }
+@media (hover: none), (max-width: 768px) { .md-gdl { display: grid; } }
 /* ---------- 图片灯箱 ---------- */
 .md-lb { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; background: rgba(0,0,0,.88); backdrop-filter: blur(2px); }
 .md-lb-img { max-width: 90vw; max-height: 88vh; object-fit: contain; transition: transform .12s ease; user-select: none; cursor: zoom-in; }
@@ -1015,9 +1122,18 @@ watch(() => [props.postId, props.post], load)
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
-  padding: 4px 0 12px;
+  padding: 0 0 12px;
   align-items: start;
 }
+.md-gallery.is-preview { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.md-gallery-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 8px; }
+.md-gallery-title { font-size: 12.5px; font-weight: 600; color: var(--el-text-color-secondary); }
+.md-gmore { position: relative; align-self: stretch; display: block; min-height: 110px; margin: 0 0 8px; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #1b2027; cursor: pointer; line-height: 0; }
+.md-gmore img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.md-gmore-mask { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: rgba(6,8,12,.58); color: #fff; font-size: 12px; }
+.md-gmore-mask b { font-size: 20px; line-height: 1.1; }
+.md-gmore-mask em { font-style: normal; font-size: 11.5px; color: rgba(255,255,255,.86); }
+.md-gmore:hover .md-gmore-mask { background: rgba(6,8,12,.42); }
 .md-gcell { display: block; break-inside: avoid; margin: 0 0 8px; border-radius: 10px; overflow: hidden; background: #1b2027; line-height: 0; }
 .md-gcell img { width: 100%; height: auto; display: block; transition: transform .18s ease; }
 .md-gcell:hover img { transform: scale(1.02); }
@@ -1043,7 +1159,7 @@ watch(() => [props.postId, props.post], load)
   /* 竖屏下播放器占满宽度，高度自适应，别让 16:9 压得太小 */
   .md-player-box { max-height: none; border-radius: 10px; }
 
-  .md-title { font-size: 17px; line-height: 1.42; margin: 10px 0 8px; }
+  .md-title { font-size: 18px; line-height: 1.42; margin: 10px 0 8px; }
 
   .md-tags { gap: 5px; }
   .md-tags .md-tag { font-size: 11.5px; padding: 2px 8px; }
@@ -1057,6 +1173,7 @@ watch(() => [props.postId, props.post], load)
 
   /* 图集：手机上两列瀑布，比 5 列挤成一条好得多 */
   .md-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .md-gallery.is-preview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .md-gcell { margin-bottom: 6px; }
 
   /* 视频切换器横向可滑，不换行 */

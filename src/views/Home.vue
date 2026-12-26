@@ -12,10 +12,12 @@ import { useRouter } from 'vue-router'
 import { getToolList } from '@/api/tool.js' // GET /toolInfo/list，返回工具数组
 import { APP_INFO } from '@/utils/constants' // 站点信息常量（名称、版权等）
 import * as ElementPlusIcons from '@element-plus/icons-vue' // 按名字动态取图标组件
+import { Star, StarFilled } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue' // 品牌图形（与左栏 / 顶栏同源），hero 标题前那一枚
 // P5.77：工具分「离线可用 / 在线服务」，以及后端可用的兜底状态
 import { isOfflineRoute, isOfflineTool, splitToolsBySection, toolBadgeText } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
+import { useToolFavorites } from '@/composables/useToolFavorites'
 
 // ========== 常量 ==========
 // 最近使用的持久化键与上限
@@ -124,6 +126,7 @@ const FALLBACK_TOOLS = [
 const router = useRouter()
 // 后端可用性单例：offline 时在线服务的卡片要点不动，离线工具的卡片照常能进
 const { isOffline: backendOffline } = useBackendHealth()
+const { isFavorite, toggleFavorite, pendingId, loadToolFavorites } = useToolFavorites()
 const toolList = ref([]) // 归一化后的卡片列表：{ id, name, desc, route, icon, sort, external, category, offline }
 const loading = ref(true) // 加载中：渲染骨架占位
 const loadError = ref(false) // 加载失败：渲染提示条
@@ -312,6 +315,7 @@ const scrollToTools = () => {
 onMounted(() => {
   recentTools.value = readRecent()
   fetchTools()
+  loadToolFavorites()
 })
 </script>
 
@@ -441,34 +445,51 @@ onMounted(() => {
           <!-- 卡片网格：宽屏 4 列 / <1400 三列 / <900 两列 / <640 单列 -->
           <div class="tool-grid">
             <!-- 卡片：离线工具永远可点（后端挂了也能进），在线服务在后端 offline 时禁用 -->
-            <a
+            <div
               v-for="tool in section.tools"
               :key="tool.id"
-              class="tool-card"
-              :class="{ 'is-locked': isToolLocked(tool) }"
-              :href="isToolLocked(tool) ? undefined : tool.route || '#'"
-              :aria-disabled="isToolLocked(tool) ? 'true' : undefined"
-              :title="isToolLocked(tool) ? LOCKED_HINT : undefined"
-              :data-offline="tool.offline ? '1' : '0'"
-              @click.prevent="goTool(tool)"
+              class="tool-card-wrap"
             >
-              <span class="tool-card__icon">
-                <component :is="iconComp(tool.icon)" v-if="iconComp(tool.icon)" />
-                <span v-else-if="isSvgIcon(tool.icon)" class="tool-card__svg" v-html="tool.icon"></span>
-                <span v-else class="tool-card__initial">{{ initialOf(tool.name) }}</span>
-              </span>
-              <span class="tool-card__name">{{ tool.name }}</span>
-              <span class="tool-card__desc">{{ tool.desc || '暂无描述' }}</span>
-              <!-- 徽标：离线工具才有「离线 · 数据不上传」；在线工具平时不标注，掉线时才显示「暂不可用」 -->
-              <span
-                v-if="badgeOf(tool)"
-                class="tool-card__tag"
-                :class="{ 'tool-card__tag--offline': tool.offline, 'is-locked': isToolLocked(tool) }"
+              <a
+                class="tool-card"
+                :class="{ 'is-locked': isToolLocked(tool) }"
+                :href="isToolLocked(tool) ? undefined : tool.route || '#'"
+                :aria-disabled="isToolLocked(tool) ? 'true' : undefined"
+                :title="isToolLocked(tool) ? LOCKED_HINT : undefined"
+                :data-offline="tool.offline ? '1' : '0'"
+                @click.prevent="goTool(tool)"
               >
-                <span class="tool-card__dot" aria-hidden="true"></span>
-                {{ badgeOf(tool) }}
-              </span>
-            </a>
+                <span class="tool-card__icon">
+                  <component :is="iconComp(tool.icon)" v-if="iconComp(tool.icon)" />
+                  <span v-else-if="isSvgIcon(tool.icon)" class="tool-card__svg" v-html="tool.icon"></span>
+                  <span v-else class="tool-card__initial">{{ initialOf(tool.name) }}</span>
+                </span>
+                <span class="tool-card__name">{{ tool.name }}</span>
+                <span class="tool-card__desc">{{ tool.desc || '暂无描述' }}</span>
+                <!-- 徽标：离线工具才有「离线 · 数据不上传」；在线工具平时不标注，掉线时才显示「暂不可用」 -->
+                <span
+                  v-if="badgeOf(tool)"
+                  class="tool-card__tag"
+                  :class="{ 'tool-card__tag--offline': tool.offline, 'is-locked': isToolLocked(tool) }"
+                >
+                  <span class="tool-card__dot" aria-hidden="true"></span>
+                  {{ badgeOf(tool) }}
+                </span>
+              </a>
+              <button
+                type="button"
+                class="tool-card-fav"
+                :class="{ 'is-fav': isFavorite(tool.id) }"
+                :aria-pressed="isFavorite(tool.id)"
+                :aria-label="(isFavorite(tool.id) ? '取消收藏 ' : '收藏 ') + tool.name"
+                :title="isFavorite(tool.id) ? '取消收藏' : '收藏'"
+                :disabled="pendingId === Number(tool.id)"
+                :data-testid="'tool-fav-' + tool.id"
+                @click.stop="toggleFavorite(tool)"
+              >
+                <el-icon :size="16"><StarFilled v-if="isFavorite(tool.id)" /><Star v-else /></el-icon>
+              </button>
+            </div>
           </div>
         </section>
       </template>
@@ -885,6 +906,48 @@ onMounted(() => {
 }
 
 /* 工具卡片：整卡可点（<a>），hover 仅抬 1px + 描边加深 */
+.tool-card-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.tool-card-wrap > .tool-card {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+.tool-card-fav {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--qt-text-tertiary);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.tool-card-fav:hover:not(:disabled) {
+  background: var(--qt-bg-hover);
+  color: var(--qt-warning);
+}
+.tool-card-fav.is-fav {
+  color: var(--qt-warning);
+}
+.tool-card-fav:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+.tool-card-fav:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .tool-card {
   display: flex;
   flex-direction: column;

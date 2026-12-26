@@ -11,9 +11,11 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import * as ElementPlusIcons from '@element-plus/icons-vue'
+import { Star, StarFilled } from '@element-plus/icons-vue'
 // P5.77：徽标文案与后端可用性是全站同一套口径
 import { toolBadgeText } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
+import { useToolFavorites } from '@/composables/useToolFavorites'
 
 // tool: { id, name, desc, route, icon, category, external, offline }
 const props = defineProps({
@@ -26,6 +28,7 @@ const props = defineProps({
 const router = useRouter()
 // 后端可用性单例：offline 时在线服务卡片禁用，离线工具卡片照常可点
 const { isOffline: backendOffline } = useBackendHealth()
+const { isFavorite, toggleFavorite, pendingId } = useToolFavorites()
 const locked = computed(() => !props.tool.offline && backendOffline.value)
 const badge = computed(() => toolBadgeText(props.tool, locked.value))
 
@@ -73,35 +76,93 @@ const go = () => {
 </script>
 
 <template>
-  <a
-    class="tool-card"
-    :class="{ 'is-locked': locked }"
-    :href="locked ? undefined : tool.route || '#'"
-    :aria-disabled="locked ? 'true' : undefined"
-    :title="locked ? '后端服务暂不可用' : undefined"
-    :data-offline="tool.offline ? '1' : '0'"
-    @click.prevent="go"
-  >
-    <span class="tool-card__icon">
-      <component :is="iconComp(tool.icon)" v-if="iconComp(tool.icon)" />
-      <span v-else-if="isSvgIcon(tool.icon)" class="tool-card__svg" v-html="tool.icon"></span>
-      <span v-else class="tool-card__initial">{{ initialOf(tool.name) }}</span>
-    </span>
-    <span class="tool-card__name">{{ tool.name }}</span>
-    <span class="tool-card__desc">{{ tool.desc || '暂无描述' }}</span>
-    <!-- 徽标：离线工具才有「离线 · 数据不上传」；在线工具平时不标注，掉线时才显示「暂不可用」 -->
-    <span
-      v-if="badge"
-      class="tool-card__tag"
-      :class="{ 'tool-card__tag--offline': tool.offline, 'is-locked': locked }"
+  <div class="tool-card-wrap">
+    <a
+      class="tool-card"
+      :class="{ 'is-locked': locked }"
+      :href="locked ? undefined : tool.route || '#'"
+      :aria-disabled="locked ? 'true' : undefined"
+      :title="locked ? '后端服务暂不可用' : undefined"
+      :data-offline="tool.offline ? '1' : '0'"
+      @click.prevent="go"
     >
-      <span class="tool-card__dot" aria-hidden="true"></span>
-      {{ badge }}
-    </span>
-  </a>
+      <span class="tool-card__icon">
+        <component :is="iconComp(tool.icon)" v-if="iconComp(tool.icon)" />
+        <span v-else-if="isSvgIcon(tool.icon)" class="tool-card__svg" v-html="tool.icon"></span>
+        <span v-else class="tool-card__initial">{{ initialOf(tool.name) }}</span>
+      </span>
+      <span class="tool-card__name">{{ tool.name }}</span>
+      <span class="tool-card__desc">{{ tool.desc || '暂无描述' }}</span>
+      <!-- 徽标：离线工具才有「离线 · 数据不上传」；在线工具平时不标注，掉线时才显示「暂不可用」 -->
+      <span
+        v-if="badge"
+        class="tool-card__tag"
+        :class="{ 'tool-card__tag--offline': tool.offline, 'is-locked': locked }"
+      >
+        <span class="tool-card__dot" aria-hidden="true"></span>
+        {{ badge }}
+      </span>
+    </a>
+    <button
+      type="button"
+      class="tool-card-fav"
+      :class="{ 'is-fav': isFavorite(tool.id) }"
+      :aria-pressed="isFavorite(tool.id)"
+      :aria-label="(isFavorite(tool.id) ? '取消收藏 ' : '收藏 ') + tool.name"
+      :title="isFavorite(tool.id) ? '取消收藏' : '收藏'"
+      :disabled="pendingId === Number(tool.id)"
+      :data-testid="'tool-fav-' + tool.id"
+      @click.stop="toggleFavorite(tool)"
+    >
+      <el-icon :size="16"><StarFilled v-if="isFavorite(tool.id)" /><Star v-else /></el-icon>
+    </button>
+  </div>
 </template>
 
 <style scoped lang="scss">
+/* 星标按钮与卡片是兄弟节点（不能把 button 嵌进 <a>），外层负责定位 */
+.tool-card-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.tool-card-wrap > .tool-card {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+.tool-card-fav {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--qt-text-tertiary);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.tool-card-fav:hover:not(:disabled) {
+  background: var(--qt-bg-hover);
+  color: var(--qt-warning);
+}
+.tool-card-fav.is-fav {
+  color: var(--qt-warning);
+}
+.tool-card-fav:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+.tool-card-fav:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 /* 工具卡片：整卡可点（<a>），hover 仅抬 1px + 描边转主色 */
 .tool-card {
   display: flex;

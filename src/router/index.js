@@ -1,7 +1,9 @@
 /**
  * 路由配置
- * 用途：定义首页、全部工具页、各工具页（含每日大赛列表与条目深链）、个人中心与站级账号页
+ * 用途：定义首页、全部工具页、各工具页（含每日大赛列表与条目深链）与站级账号页
  *      （登录 / 注册），全部懒加载；切换路由时回到页面顶部；进入需登录的页面前校验登录态。
+ *      个人中心（m05094 起）不是页面：是 AppShell 挂载的居中弹窗，由当前路径的 ?account=<tab> 驱动；
+ *      旧的 /me、/me/<tab>、/account 仍保留重定向到首页并打开对应 tab 弹窗，书签不失效。
  *
  * 外壳：所有前台页面都是 layouts/AppShell.vue 的子路由（全站唯一外壳：左侧可折叠导航 + 内容区）。
  * 未知路径由文件末尾的兜底路由送回首页。
@@ -13,6 +15,8 @@ import { APP_INFO } from '@/utils/constants'
 import { hasFreshMrdsListState } from '@/utils/mrdsListState'
 // 登录态单例：刷新页面后由此恢复用户信息
 import { useAppAuth } from '@/composables/useAppAuth'
+// 个人中心弹窗 tab 归一（?account=<tab>；旧 tab=points 统一落到 history）
+import { normalizeAccountTab } from '@/utils/accountTabs'
 
 const routes = [
   {
@@ -97,15 +101,23 @@ const routes = [
         meta: { title: '条目详情' }
       },
 
-      // ---------- 个人中心（站级账号信息） ----------
+      // ---------- 个人中心（m05094：/me 整页已取消，改为全站居中弹窗 components/AccountDialog.vue） ----------
+      // 弹窗由当前路径的 ?account=profile|messages|favorites|history|security 驱动（见 composables/useAccountDialog.js）；
+      // 以下旧 /me 深链不再渲染页面：跳到首页并自动打开对应 tab 的弹窗，书签与旧链接不失效。
       {
         path: 'me',
-        name: 'Me',
-        component: () => import('../views/AccountPage.vue'),
-        meta: { title: '个人中心', online: true }
+        // 旧 ?tab=<tab> 归一为 ?account=<tab>；points→history、未知→profile
+        redirect: (to) => ({ path: '/', query: { account: normalizeAccountTab(to.query.tab) } })
       },
-      // 旧的账号页已并入个人中心 /me：保留重定向，书签与页内旧链接不失效
-      { path: 'account', redirect: '/me' },
+      { path: 'me/profile', redirect: { path: '/', query: { account: 'profile' } } },
+      { path: 'me/security', redirect: { path: '/', query: { account: 'security' } } },
+      { path: 'me/messages', redirect: { path: '/', query: { account: 'messages' } } },
+      { path: 'me/favorites', redirect: { path: '/', query: { account: 'favorites' } } },
+      { path: 'me/history', redirect: { path: '/', query: { account: 'history' } } },
+      // 旧的积分 tab 已改为历史：旧书签与深链统一落到历史
+      { path: 'me/points', redirect: { path: '/', query: { account: 'history' } } },
+      // 旧的账号页已并入个人中心：保留重定向，书签与页内旧链接不失效
+      { path: 'account', redirect: { path: '/', query: { account: 'profile' } } },
 
       // ---------- 用户端账号（站级：独立于若依后台） ----------
       {
@@ -134,10 +146,15 @@ const router = createRouter({
   // 两种例外，都交给列表页自己恢复：① 带 restore=1 的「返回列表」；
   // ② 系统返回落到列表页且快照还新鲜。这里不能抢先滚到 0
   // （之前就是它把恢复好的位置又顶回顶部的）。
-  scrollBehavior(to) {
+  scrollBehavior(to, from) {
     // 列表弹窗的开关也会压/退一条历史，但那是"关一个弹窗"不是换页面
     if (typeof window !== 'undefined' && window.__mrdsNoScroll) {
       window.__mrdsNoScroll = false
+      return false
+    }
+    // 个人中心弹窗（m05094）：同一路径上只是 ?account=<tab> 增加/切换/移除（打开、切 tab、关闭），
+    // 不是换页 —— 返回 false 保住底层页面的滚动位置；跨路径导航仍按下面的规则走。
+    if (from && to.path === from.path && (to.query.account !== undefined || from.query.account !== undefined)) {
       return false
     }
     if (to.query && to.query.restore === '1') return false

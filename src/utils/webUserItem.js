@@ -12,8 +12,8 @@ export function toggleFav(postId, on) {
 }
 
 /** 我的收藏 / 浏览记录（kind: fav | seen） */
-export function fetchUserItems(kind, page = 1, size = 24) {
-  return request({ url: '/tool/web/user-items', method: 'get', silent: true, headers: ownerHeaders(), params: { kind, page, size } })
+export function fetchUserItems(kind, page = 1, size = 24, params = {}) {
+  return request({ url: '/tool/web/user-items', method: 'get', silent: true, headers: ownerHeaders(), params: { ...params, kind, page, size } })
 }
 
 /** 标记看过 */

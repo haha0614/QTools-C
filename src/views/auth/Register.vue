@@ -21,7 +21,12 @@ function onSuccess(payload) {
     router.replace({ path: '/login', query: { notice: payload.message || '注册成功，等待站长审核后可登录' } })
     return
   }
-  router.replace(payload && payload.autoLoggedIn === false ? '/login' : '/')
+  if (payload && payload.autoLoggedIn === false) {
+    router.replace('/login')
+    return
+  }
+  // 自动登录时 doLogin 已排定 60ms 后整页 reload；同样用整页跳转避免被 reload 打断。
+  window.location.replace('/')
 }
 </script>
 

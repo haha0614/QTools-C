@@ -1,6 +1,6 @@
 /**
  * appAuth.js —— 用户端账号接口（站级账号，前缀 /api/app/auth）
- * 用途：封装注册 / 登录 / 登出 / 当前用户四个接口。
+ * 用途：封装注册 / 登录 / 登出 / 当前用户 / 改昵称 / 改密码 / 认领设备数据接口。
  * 约定：
  *   1. 后端直接返回业务对象（{ user }、{ token, expiresIn, user }、{ ok:true } …），
  *      出错时返回 4xx/5xx + { error: "..." }，因此本文件不复用 utils/request.js 的
@@ -130,4 +130,43 @@ export function getMe() {
   return service.get('/app/auth/me')
 }
 
-export default { register, login, logout, getMe, setUnauthorizedHandler, TOKEN_KEY, USER_KEY }
+/**
+ * 修改当前用户昵称
+ * 后端：PUT /api/app/auth/profile  body: { nickname }
+ * 成功：200 最新的 me 对象（与 GET /me 同形）
+ */
+export function updateProfile(payload) {
+  return service.put('/app/auth/profile', payload)
+}
+
+/**
+ * 修改当前用户密码（需登录；成功后其他设备的会话会被撤销，保留当前会话）
+ * 后端：POST /api/app/auth/change-password  body: { oldPassword, newPassword }
+ * 成功：200 { ok: true, sessionsRevoked }
+ * 失败：400 { error }（当前密码不正确 / 新密码强度不足等）
+ */
+export function changePassword(payload) {
+  return service.post('/app/auth/change-password', payload)
+}
+
+/**
+ * 登录后认领当前设备的匿名收藏 / 浏览 / 标签屏蔽 / 下载 / 字幕到账号名下（幂等）
+ * 后端：POST /api/app/auth/claim  body: { ownerKey }
+ * 成功：200 { claimed: true, ownerKey, userId, merged }
+ */
+export function claimDevice(ownerKey) {
+  return service.post('/app/auth/claim', { ownerKey })
+}
+
+export default {
+  register,
+  login,
+  logout,
+  getMe,
+  updateProfile,
+  changePassword,
+  claimDevice,
+  setUnauthorizedHandler,
+  TOKEN_KEY,
+  USER_KEY
+}
