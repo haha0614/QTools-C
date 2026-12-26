@@ -36,7 +36,7 @@ import AuthLoginDialog from '@/components/AuthLoginDialog.vue'
 import BackendBanner from '@/components/BackendBanner.vue'
 import BackendOfflinePage from '@/components/BackendOfflinePage.vue'
 import { APP_INFO } from '@/utils/constants'
-// P4.3：侧栏选中态的纯判定（首页精确、/media 精确、人物含 /media/person/:id）
+// P4.3：侧栏选中态的纯判定
 import { isNavActive } from '@/utils/navActive'
 import { useTheme } from '@/composables/useTheme'
 import { useAppAuth } from '@/composables/useAppAuth'
@@ -188,7 +188,7 @@ const NAV_GROUPS = [
       // 独立页面 /tools（首页 Hero 的「开始使用」仍走 /#tools 锚点，与侧栏无关）
       { to: '/tools', label: '全部工具', icon: Menu },
       // P6.111：内容聚合工具（承载页是我们自己的，内容来自源站）—— 单独给一个入口，
-      // 它不属于「媒体库」（那是本地盘），但同样是长时间浏览的场景，所以放在工具组末尾。
+      // 它同样是长时间浏览的场景，所以放在工具组末尾。
       { to: '/tool/mrds', label: '每日大赛', icon: Film, online: true }
     ]
   }
@@ -201,9 +201,7 @@ const normalizedPath = computed(() => {
 })
 
 // 选中态：判定逻辑抽到 src/utils/navActive.js（纯函数，可单测）。
-//   首页只认 '/'；/media 用 exact（不再吞掉 /media/photos、/media/persons）；
-//   人物用 also: ['/media/person'] 让 /media/person/:id 归「人物」；
-//   其余仍是「自身或子路径」匹配（/tools 命中「全部工具」，与「首页」互不误判）。
+//   首页只认 '/'；其余是「自身或子路径」匹配（/tools 命中「全部工具」，与「首页」互不误判）。
 function isActive(item) {
   return isNavActive(item, normalizedPath.value)
 }
@@ -283,7 +281,7 @@ const pageTitle = computed(() => route.meta.title || APP_INFO.name)
 const showPageTitle = computed(() => Boolean(pageTitle.value) && pageTitle.value !== APP_INFO.name)
 
 /* ================================================================ 内容区 */
-// 媒体页需要贴边全宽：由路由 meta.bleed 取消内容区左右留白
+// 贴边全宽：由路由 meta.bleed 取消内容区左右留白
 const isBleed = computed(() => Boolean(route.meta && route.meta.bleed))
 
 // 当前路由是否需要后端在线（router meta.online：个人中心 / 登录 / 注册 / 每日大赛）
@@ -819,10 +817,10 @@ onBeforeUnmount(() => {
 /* 热区与手柄同宽（28px）且同心：以分割线为中心，栏内 14px + 栏外 14px
    （right: -14px + width: 28px）。指针落在这条 28px 带内即可唤出手柄，不必精确压线。
    z-index 3 只是「左栏内最高」——左栏自身 z-index 60 才是形成层叠上下文的那个，
-   热区永远不会盖过内容区里的浮层（媒体页抽屉 200+）。
+   热区永远不会盖过内容区里的浮层（抽屉 200+）。
    栏外那 14px 会覆盖内容区最左 14px：非 bleed 页那里是 .qt-shell__main 的 28px 左右留白，
-   媒体页那里是本页自己的 --ms-gutter（桌面 16px）留白——两者都是纯空白（媒体页卡片从 16px
-   处才开始），碰不到任何可点元素，所以所有页面统一使用同一条跨线热区，不做例外。 */
+   bleed 页那里是页面自己的留白——两者都是纯空白，碰不到任何可点元素，
+   所以所有页面统一使用同一条跨线热区，不做例外。 */
 .qt-rail__hotzone {
   position: absolute;
   top: 0;
@@ -894,7 +892,7 @@ onBeforeUnmount(() => {
   transition: margin-left 0.18s ease;
 }
 
-/* 媒体页（meta.bleed）：四边归零、完全贴边，内部间距由媒体页自己管 */
+/* 全宽页（meta.bleed）：四边归零、完全贴边，内部间距由页面自己管 */
 .qt-shell__main.is-bleed {
   padding: 0;
 }
@@ -948,7 +946,7 @@ onBeforeUnmount(() => {
   .qt-shell {
     /* 内容区留白收紧 */
     --qt-shell-pad: 16px;
-    /* 移动端顶栏高度；同时供媒体页 sticky 工具条让位 */
+    /* 移动端顶栏高度 */
     --qt-topbar-h: 48px;
   }
 
@@ -1128,7 +1126,7 @@ onBeforeUnmount(() => {
     margin-left: 0;
     /* 上留白再收一档（左右仍走 --qt-shell-pad = 16px） */
     padding-top: 12px;
-    /* 媒体页 sticky 工具条让开顶部紧凑条（媒体页用 var(--media-sticky-top, 0px)） */
+    /* sticky 工具条让开顶部紧凑条 */
     --media-sticky-top: var(--qt-topbar-h);
   }
 }

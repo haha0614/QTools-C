@@ -217,24 +217,13 @@ const playError = ref('')
 /** 收藏态：详情页自己拉一次（深链直接进来时列表页没机会告诉我们） */
 const isFav = ref(false)
 const favBusy = ref(false)
-/** 入库（下载）状态：queued / running / done / error，来自详情接口轮询 */
+/** 本地保存/批量下载进度 */
 const downloadBusy = ref(false)
-const downloadState = ref('')
 const downloadPercent = ref(0)
-const downloadError = ref('')
-
-const downloadLabel = computed(() => {
-  if (downloadState.value === 'done') return '✓ 已入库（播本地）'
-  if (downloadState.value === 'running') return '下载中 ' + downloadPercent.value + '%'
-  if (downloadState.value === 'queued') return '排队中…'
-  if (downloadState.value === 'error') return '⬇ 重试入库'
-  return '⬇ 下载入库'
-})
 
 /* ---------------- 保存（本地）与下载记录 ---------------- */
 const saveDialog = ref(false)
 const saving = ref(false)
-let saveTimer = null
 let disposed = false
 const saveMsg = ref('')
 
@@ -467,49 +456,6 @@ async function saveToLocal() {
   } finally {
     saving.value = false
   }
-}
-
-/** 停掉下载轮询并解锁按钮（done/error/卸载三处都走这里） */
-function stopSaveTimer() {
-  if (saveTimer) {
-    clearInterval(saveTimer)
-    saveTimer = null
-  }
-  downloadBusy.value = false
-}
-
-/** 触发入库并按状态轮询；完成后本地文件优先播放，不再依赖签名 */
-async function startDownload() {
-  const id = row.value && row.value.id
-  if (!id || downloadBusy.value || downloadState.value === 'running') return
-  downloadBusy.value = true
-  downloadError.value = ''
-  try {
-    await request({ url: '/tool/web/download', method: 'post', params: { postId: id }, silent: true })
-    downloadState.value = 'queued'
-  } catch (err) {
-    downloadBusy.value = false
-    return
-  }
-  let rounds = 0
-  if (saveTimer) clearInterval(saveTimer)
-  saveTimer = setInterval(async () => {
-    rounds += 1
-    try {
-      const data = unwrap(await request({ url: '/tool/web/post/' + id, method: 'get', silent: true }))
-      downloadState.value = String((data && data.downloadState) || '')
-      downloadPercent.value = Number((data && data.downloadPercent) || 0)
-      downloadError.value = String((data && data.downloadError) || '')
-      if (downloadState.value === 'done') {
-        row.value = data
-      }
-      if (downloadState.value === 'error' || downloadState.value === 'done' || rounds > 400) {
-        stopSaveTimer()
-      }
-    } catch (err) {
-      if (rounds > 20) stopSaveTimer()
-    }
-  }, 3000)
 }
 
 /** 视频数：优先用详情返回的 videos 数组（多视频帖），老数据退回 videoCount */
@@ -823,7 +769,6 @@ async function load() {
     } else {
       // 页面头部（标题/标签/日期）要用这份数据
       emit('loaded', row.value)
-      downloadState.value = String(row.value.downloadState || '')
       downloadPercent.value = Number(row.value.downloadPercent || 0)
       ensureDetail()
       syncUserState(props.postId)
@@ -938,7 +883,6 @@ onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('keydown', onLbKey)
   stopAllSubPolls()
-  stopSaveTimer()
   if (detailPollTimer) {
     clearInterval(detailPollTimer)
     detailPollTimer = null

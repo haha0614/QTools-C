@@ -1,5 +1,5 @@
 <!--
-  Home.vue —— 首页（工具索引 + 媒体站入口）
+  Home.vue —— 首页（工具索引）
   结构：Hero 营销位 → 三步使用指引 → 工具索引（搜索 / 分类 / 最近使用 / 卡片网格）→ 页内页脚说明
   外壳：全站导航与页头由 AppShell 承载，本页不再引入 AppHeader / AppFooter，也不放全站导航。
   数据：onMounted 调用 @/api/tool.js 的 getToolList()（GET /toolInfo/list）；失败时提示并回退 FALLBACK_TOOLS。
@@ -40,9 +40,9 @@ const GUIDE_STEPS = [
   { title: '直接拿结果', desc: '结果即时生成，全程不经过服务器' }
 ]
 
-// 后端 tool_info 暂无分类字段，先按工具 id 硬编码映射（1/2 → 文本、3 → 安全、4 → 媒体）；
+// 后端 tool_info 暂无分类字段，先按工具 id 硬编码映射（1/2 → 文本、3 → 安全）；
 // 后续后端补上 category 字段后改为直接读 item.category，删除这张映射表即可。
-const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 4: 'media', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media' }
+const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media' }
 
 // 内置兜底数据：接口不可用时使用，id 与后端 tool_info 对齐以便沿用 id → 分类映射
 const FALLBACK_TOOLS = [
@@ -137,13 +137,6 @@ const toolsSection = ref(null) // 工具索引区，供 Hero 主按钮平滑滚�
 // 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
-// 媒体站已迁到 QMedia（默认 8094）：后端 tool_info 里仍可能留着 /media 入口，
-// 这里统一按前缀剔掉，避免卡片点进去只剩一个重定向回首页
-const MEDIA_SITE_URL =
-  import.meta.env.VITE_MEDIA_SITE ||
-  (typeof window !== 'undefined' ? window.location.protocol + '//' + window.location.hostname + ':8094/' : '/')
-const isMediaRoute = (route) => typeof route === 'string' && /^\/(media|v2)(\/|$)/.test(route)
-
 // 分类来源：优先用后端字段；否则按 id 映射
 const resolveCategory = (item) => {
   if (item.category) return item.category
@@ -167,10 +160,9 @@ const normalizeTool = (item) => ({
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
-// 接口数据即完整列表（按 sort 升序），媒体站等静态页入口也由后台下发
+// 接口数据即完整列表（按 sort 升序）
 const normalizeList = (list) =>
   list
-    .filter((item) => !isMediaRoute(item.toolRoute))
     .map(normalizeTool)
     .sort((a, b) => (a.sort || 0) - (b.sort || 0))
 
@@ -316,11 +308,6 @@ const scrollToTools = () => {
   window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' })
 }
 
-// Hero 次按钮：进入媒体站（独立部署，整页跳转）
-const goMedia = () => {
-  window.location.href = MEDIA_SITE_URL
-}
-
 // 首次挂载：读最近使用 + 拉工具列表
 onMounted(() => {
   recentTools.value = readRecent()
@@ -338,7 +325,7 @@ onMounted(() => {
         <BrandMark class="hero__logo" :size="44" :stroke-width="1.7" />
         <h1 class="hero__title">{{ APP_INFO.name }}</h1>
       </div>
-      <p class="hero__subtitle">在线工具 + 私有媒体库，打开即用，数据只留在你自己的浏览器里</p>
+      <p class="hero__subtitle">在线工具，打开即用，数据只留在你自己的浏览器里</p>
 
       <ul class="hero__badges">
         <li class="hero__badge">⚡ 纯本地运算</li>
@@ -348,13 +335,6 @@ onMounted(() => {
 
       <div class="hero__actions">
         <el-button type="primary" class="hero__btn" @click="scrollToTools">开始使用 ↓</el-button>
-        <!-- 媒体站是纯在线服务：后端不可用时按钮禁用（点进去也只会是占位页） -->
-        <el-button
-          class="hero__btn"
-          :disabled="backendOffline"
-          :title="backendOffline ? LOCKED_HINT : ''"
-          @click="goMedia"
-        >媒体站 →</el-button>
       </div>
     </section>
 

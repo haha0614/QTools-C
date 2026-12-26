@@ -9,7 +9,7 @@ import './subtitleStyle.css'
  *   .qtp-substyle video::cue { font-size: var(--qtp-sub-size) … }
  * 好处是零重绘、跟原生轨道完全同步；代价是**位置**调不了（::cue 不支持定位），这一点如实写在菜单标题上。
  *
- * 存储用独立键 `qtp.substyle`，不去动媒体站旧的 `ms.substyle`（两者结构不同，互不污染）。
+ * 存储用独立键 `qtp.substyle`（旧的 `ms.substyle` 结构不同，不再使用）。
  */
 const KEY = 'qtp.substyle'
 const COLORS = [

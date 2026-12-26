@@ -28,34 +28,21 @@ export function usePlayerCore(videoRef, getSource) {
 
   let cleanup = null
   let disposed = false
-  /** 服务端 seek 重开流之后，画面就绪时接着播 */
-  let resumeAfterAttach = false
 
   function el() { return videoRef.value }
-
-  /** 内容偏移：服务端转码流从 offset 秒开始出流，流内时间要加回去才是内容时间 */
-  function offsetOf() {
-    const src = getSource && getSource()
-    const n = Number(src && src.offset)
-    return Number.isFinite(n) && n > 0 ? n : 0
-  }
 
   function onTime() {
     const v = el()
     if (!v) return
-    state.currentTime = offsetOf() + v.currentTime
+    state.currentTime = v.currentTime
     const b = v.buffered
-    state.buffered = offsetOf() + (b && b.length ? b.end(b.length - 1) : 0)
+    state.buffered = b && b.length ? b.end(b.length - 1) : 0
   }
   function onDur() {
     const v = el()
     if (!v) return
-    const src = getSource && getSource()
-    const fixed = Number(src && src.duration) || 0
-    // 索引里有总时长就用它：转码流只出"剩余段"，光看 v.duration 会越播越短
-    state.duration = fixed > 0 ? fixed : offsetOf() + (Number.isFinite(v.duration) ? v.duration : 0)
-    // 元数据到手先对齐内容时间：续播/换档时流从 offset 秒开，暂停状态下也要显示正确进度
-    state.currentTime = offsetOf() + v.currentTime
+    state.duration = Number.isFinite(v.duration) ? v.duration : 0
+    state.currentTime = v.currentTime
   }
   function onPlay() { state.playing = true; state.error = ''; state.hint = ''; state.waiting = false }
   function onPause() { state.playing = false }
@@ -64,11 +51,6 @@ export function usePlayerCore(videoRef, getSource) {
     state.waiting = false
     state.ready = true
     state.hint = ''
-    if (resumeAfterAttach) {
-      resumeAfterAttach = false
-      const v = el()
-      if (v && v.paused) v.play().catch(() => {})
-    }
   }
   function onFsChange() {
     const d = typeof document !== 'undefined' ? document : null
@@ -99,19 +81,6 @@ export function usePlayerCore(videoRef, getSource) {
     if (!v) return
     const d = state.duration || 0
     const target = Math.max(0, Math.min(t, d || t))
-    const src = getSource && getSource()
-    if (src && typeof src.serverSeek === 'function') {
-      // 浏览器不可 seek 的流：带 t 重开流。
-      // 不能指望下面那个 watch(url) 接手：url 是源适配器上的普通字段（不是响应式），
-      // 改了它 watch getter 不会重算——之前就是这样 offset 换了、流没换，
-      // 画面还停在旧流里，显示时间 = 新 offset + 旧流内时间，一路涨过总时长。
-      resumeAfterAttach = !v.paused
-      src.serverSeek(target)
-      state.currentTime = target
-      state.buffered = target
-      attach()
-      return
-    }
     v.currentTime = target
   }
   function seekBy(dt) { seek(state.currentTime + dt) }

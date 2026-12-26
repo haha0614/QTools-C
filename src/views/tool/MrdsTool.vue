@@ -1163,30 +1163,25 @@ function dlPhase(r) {
   if (r.state === 'error' || r.state === 'failed') return { label: '失败', bar: pct, tone: 'error' }
   if (r.state === 'done') return { label: '完成', bar: 100, tone: 'done' }
   if (r.state === 'queued') {
-    if (r.mode === 'auto') {
-      const n = Number(r.queueAhead) || 0
-      return { label: n > 0 ? '排队中 · 前面还有 ' + n + ' 条' : '排队中 · 马上开始', bar: 0, tone: 'queue' }
-    }
     return { label: '排队中', bar: pct, tone: 'queue' }
   }
   if (r.state === 'running') {
-    if (pct >= 91) return { label: '入库中 ' + pct + '% · 扫描与封面', bar: pct, tone: 'import' }
-    if (pct >= 90) return { label: '入库中 ' + pct + '% · 拷贝到媒体库', bar: pct, tone: 'import' }
+    if (pct >= 90) return { label: '处理中 ' + pct + '%', bar: pct, tone: 'import' }
     return { label: '下载中 ' + pct + '%', bar: pct, tone: 'run' }
   }
   const tone = r.state === 'importing' || r.state === 'pending_import' ? 'import' : 'run'
   return { label: dlStateText(r), bar: pct, tone }
 }
 
-// mode 语义：auto / media 都是存到媒体站，local 才是本地（auto 曾被 else 判成"本地"）
+// mode 语义：local 是保存到本地；auto / media 是历史遗留的媒体站入库记录（已下线），只做展示兼容
 function dlModeText(r) {
-  if (r.mode === 'auto' || r.mode === 'media') return '保存到媒体站'
+  if (r.mode === 'auto' || r.mode === 'media') return '保存到媒体站（已下线）'
   if (r.mode === 'local') return '保存到本地'
   return r.mode || '—'
 }
 
 function dlModeShort(r) {
-  if (r.mode === 'auto' || r.mode === 'media') return '媒体站'
+  if (r.mode === 'auto' || r.mode === 'media') return '媒体站(历史)'
   if (r.mode === 'local') return '本地'
   return r.mode || '—'
 }
@@ -2906,5 +2901,4 @@ watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请
   .mr-skel-line { width: 140px; margin-bottom: 10px; }
 }
 </style>
-
 

@@ -223,16 +223,7 @@ async function doLogout() {
   }
 }
 
-/**
- * 认领本设备的匿名媒体数据
- * 失败时把原始 Error（含 status）抛给页面做差异化提示（409 = 已属于别的账号）
- * @param {string} ownerKey localStorage['ms.owner']
- */
-function claimDevice(ownerKey) {
-  return appAuthApi.claim(ownerKey)
-}
-
-const auth = { state, doLogin, doRegister, fetchMe, doLogout, claimDevice, clearAuth }
+const auth = { state, doLogin, doRegister, fetchMe, doLogout, clearAuth }
 
 /** 组合式用法：useAppAuth() 返回同一个单例 */
 export function useAppAuth() {
@@ -240,6 +231,5 @@ export function useAppAuth() {
 }
 
 export default auth
-
 
 

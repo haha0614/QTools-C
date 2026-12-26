@@ -1,6 +1,6 @@
 /**
  * appAuth.js —— 用户端账号接口（站级账号，前缀 /api/app/auth）
- * 用途：封装注册 / 登录 / 登出 / 当前用户 / 认领匿名设备数据五个接口。
+ * 用途：封装注册 / 登录 / 登出 / 当前用户四个接口。
  * 约定：
  *   1. 后端直接返回业务对象（{ user }、{ token, expiresIn, user }、{ ok:true } …），
  *      出错时返回 4xx/5xx + { error: "..." }，因此本文件不复用 utils/request.js 的
@@ -12,7 +12,7 @@
  */
 import axios from 'axios'
 
-/** 登录 token 的存储键（与媒体站 ms.* 键互不干扰） */
+/** 登录 token 的存储键 */
 export const TOKEN_KEY = 'app.token'
 /** 用户信息的缓存键，用于刷新页面时先渲染、再由 /me 校正 */
 export const USER_KEY = 'app.user'
@@ -130,14 +130,4 @@ export function getMe() {
   return service.get('/app/auth/me')
 }
 
-/**
- * 认领本设备的匿名媒体数据
- * 后端：POST /api/app/auth/claim  body: { ownerKey }（需 Authorization）
- * 成功：200 { claimed: true, ownerKey, userId }；409 表示该设备数据已属于别人
- * @param {string} ownerKey 取 localStorage['ms.owner']
- */
-export function claim(ownerKey) {
-  return service.post('/app/auth/claim', { ownerKey })
-}
-
-export default { register, login, logout, getMe, claim, setUnauthorizedHandler, TOKEN_KEY, USER_KEY }
+export default { register, login, logout, getMe, setUnauthorizedHandler, TOKEN_KEY, USER_KEY }

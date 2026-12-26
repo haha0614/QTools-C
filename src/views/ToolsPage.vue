@@ -34,8 +34,8 @@ const SORT_OPTIONS = [
 ]
 
 // 后端 tool_info 暂无分类字段，与首页保持同一口径：先按工具 id 硬编码映射
-//（1/2 → 文本、3 → 安全、4 → 媒体）；后端补上 category 字段后改为直接读 item.category 即可删掉本表。
-const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 4: 'media', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media' }
+//（1/2 → 文本、3 → 安全）；后端补上 category 字段后改为直接读 item.category 即可删掉本表。
+const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media' }
 
 // 内置兜底数据：接口不可用时使用，id 与后端 tool_info 对齐以便沿用 id → 分类映射
 const FALLBACK_TOOLS = [
@@ -129,12 +129,11 @@ const chipsOpen = ref(false) // 窄屏下分类行是否展开（筛选按钮控
 // 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
-// 分类来源：优先用后端字段；否则按 id 映射；媒体站路由再兜底一次，避免后端 id 变动时归错类
+// 分类来源：优先用后端字段；否则按 id 映射
 const resolveCategory = (item) => {
   if (item.category) return item.category
   const byId = CATEGORY_BY_ID[item.id]
   if (byId) return byId
-  if (typeof item.toolRoute === 'string' && item.toolRoute.startsWith('/media')) return 'media'
   return 'other'
 }
 
@@ -152,13 +151,8 @@ const normalizeTool = (item) => ({
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
-// 媒体站已从本站迁到 QMedia（8094）：后端 tool_info 仍会下发 /media 入口，这里整条滤掉，
-// 否则卡片点进兜底路由回首页。首页 Home.vue 有同一口径的 isMediaRoute。
-const isMediaRoute = (route) => typeof route === 'string' && /^\/(media|v2)(\/|$)/.test(route)
-
 const normalizeList = (list) =>
   list
-    .filter((item) => !isMediaRoute(item.toolRoute))
     .map(normalizeTool)
     .sort((a, b) => (a.sort || 0) - (b.sort || 0))
 

@@ -10,7 +10,7 @@ import PluginMenuList from '../controls/PluginMenuList.vue'
  * （交接文档 §12.1）。所以这里总是注册菜单段，靠 watch 能力变化增量建轨。
  *
  * <track> 由插件自己建：Player 不认识字幕这种业务，只提供一个 <video>。
- * 关掉再打开不重新下载：只改 textTracks[i].mode，不动 src/default（与媒体站同口径）。
+ * 关掉再打开不重新下载：只改 textTracks[i].mode，不动 src/default（与原先一致）。
  */
 export function subtitlesPlugin(options = {}) {
   return {

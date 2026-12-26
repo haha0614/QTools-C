@@ -1,12 +1,12 @@
 /**
  * 内容聚合工具的用户归属键（owner_key）
  *
- * 约定与媒体站一致：匿名态用 localStorage['ms.owner'] 的 32 位设备键，
+ * 约定：匿名态用 localStorage['ms.owner'] 的 32 位设备键（历史兼容键名，保持不变），
  * 请求时放在 X-Ms-Owner 头里。这里只做读取与首次生成，不碰账号态（u:<id> 由登录流程写入）。
  */
 const KEY = 'ms.owner'
 
-/** 稳定匿名设备键（与媒体站同一存储键，收藏/看过可跨模块共用一份身份） */
+/** 32 位十六进制设备键（收藏/看过共用一份身份） */
 export function webOwnerKey() {
   try {
     const existing = window.localStorage.getItem(KEY)
@@ -50,7 +50,7 @@ function readToken() {
 /**
  * 统一带上身份头：设备键始终发（登出后要能回到设备态），
  * 已登录时再加 Authorization —— 后端据此把数据算到 u:<userId> 名下，
- * 个人中心（/me）与媒体站读的是同一个 owner_key，收藏/浏览记录才能真正合并。
+ * 个人中心（/me）读的是同一个 owner_key，收藏/浏览记录才能真正合并。
  */
 export function ownerHeaders() {
   const headers = { 'X-Ms-Owner': webOwnerKey() }

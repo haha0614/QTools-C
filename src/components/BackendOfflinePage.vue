@@ -6,7 +6,7 @@
 -->
 <script setup>
 defineProps({
-  /** 当前页标题（取路由 meta.title，如「媒体站 · 视频库」） */
+  /** 当前页标题（取路由 meta.title，如「每日大赛 · 条目详情」） */
   title: { type: String, default: '这个页面' },
   /** 重试探测中 */
   probing: { type: Boolean, default: false }
