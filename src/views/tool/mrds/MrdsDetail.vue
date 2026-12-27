@@ -1072,19 +1072,27 @@ const layout = computed(() => {
       })
     }
   }
+  // 合集条目的序号（第 N / 总数 条）：给「返回合集」按钮旁的定位提示用
+  const links = out.filter((x) => x.type === 'link')
+  links.forEach((x, i) => { x.seq = i + 1; x.total = links.length })
   return out
 })
 
-/** 合集帖里的详情帖卡片：本站有就在当前详情里打开；没有则去源站 */
+/** 合集帖里的详情帖卡片：本站有的就地打开（弹窗里压栈退层 / 整页压一条路由带上来源）；没有则去源站 */
 function openLinkedPost(item) {
   const id = item && Number(item.postId)
   if (!id) return
   if (props.standalone) {
     if (String(props.postId) === String(id)) return
-    router.push('/tool/mrds/post/' + encodeURIComponent(String(id)))
+    // ?from= 让目标页刷新后也能回到合集；n/total 用于「第 N / 总数 条」提示
+    const query = {}
+    if (props.postId != null) query.from = String(props.postId)
+    if (item.seq) query.n = String(item.seq)
+    if (item.total) query.total = String(item.total)
+    router.push({ path: '/tool/mrds/post/' + encodeURIComponent(String(id)), query })
     return
   }
-  emit('open-post', { id })
+  emit('open-post', { id, title: item.title || '', index: item.seq || 0, total: item.total || 0 })
 }
 
 /** 库里没收录的目标帖：把 /archives/N/ 相对路径拼成源站绝对地址 */

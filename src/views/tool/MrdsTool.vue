@@ -157,7 +157,8 @@ const featuredOpen = ref(false)
 /** 分类页顶部置顶（每日大赛那条 feed 的前 3 条） */
 const pinned = ref([])
 
-const detail = reactive({ open: false, row: null })
+// stack：同弹窗内的后退栈（合集 → 链接帖 → …），每层一个 MrdsDetail 实例（v-for 保留，不销毁）
+const detail = reactive({ open: false, row: null, stack: [], seq: 0 })
 
 /**
  * 正在从整页返回恢复列表：期间隐藏内容，避免先闪一下顶部再跳到位。
@@ -1504,6 +1505,7 @@ function growToSheet(sourceRect, coverSrc) {
 /**
  * 弹窗不产生路由，所以安卓的"系统返回"会直接跳回上一页（主页）。
  * 打开时压一条历史，返回时先把弹窗关掉，符合用户预期。
+ * 合集里每钻一层再压一条：一层历史对应栈里一层，浏览器返回即是退回上一层。
  */
 function pushSheetEntry(id) {
   try {
@@ -1511,22 +1513,111 @@ function pushSheetEntry(id) {
   } catch (err) { /* 隐私模式忽略 */ }
 }
 
-/** 关闭弹窗：优先走 history.back()，让"系统返回"和"点关闭"走同一条路 */
+/** 当前最上层条目 */
+function topDetail() {
+  return detail.stack.length ? detail.stack[detail.stack.length - 1] : null
+}
+
+/** 彻底关闭弹窗（清栈） */
+function closeDetailNow() {
+  detail.open = false
+  detail.row = null
+  detail.stack.splice(0, detail.stack.length)
+}
+
+/** 退一层栈（不碰历史：历史由浏览器前进/后退或 closeSheet 驱动） */
+function popDetailLayer() {
+  if (detail.stack.length <= 1) return
+  detail.stack.pop()
+  const top = topDetail()
+  detail.row = top ? top.row : null
+  nextTick(() => restorePageScroll(top))
+}
+
+/** 关闭整个弹窗：优先走 history.go(-层数)，让"系统返回"和"点关闭"走同一条路 */
 function closeSheet() {
   try {
     if (window.history.state && window.history.state.mrdsSheet) {
       window.__mrdsNoScroll = true
+      window.history.go(-Math.max(1, detail.stack.length))
+      return
+    }
+  } catch (err) { /* 忽略 */ }
+  closeDetailNow()
+}
+
+/** 回到上一层（合集）：有历史条目就后退一条，否则直接弹栈 */
+function backToCollection() {
+  if (detail.stack.length <= 1) return
+  try {
+    if (window.history.state && window.history.state.mrdsSheet) {
       window.history.back()
       return
     }
   } catch (err) { /* 忽略 */ }
-  detail.open = false
+  popDetailLayer()
 }
 
-/** 系统返回落到列表页时，把还开着的弹窗关掉 */
+/** 系统返回：栈里还有上一层就退一层，否则把弹窗关掉 */
 function onSheetPopState() {
   if (!detail.open) return
-  detail.open = false
+  let st = null
+  try { st = window.history.state || null } catch (err) { st = null }
+  if (st && st.mrdsSheet && detail.stack.length > 1) {
+    popDetailLayer()
+    return
+  }
+  closeDetailNow()
+}
+
+/** 离开一层前把它正在播的视频暂停（隐藏层保留实例，不暂停会继续出声） */
+function pauseSheetVideos(pageEl) {
+  try {
+    (pageEl || document).querySelectorAll('video').forEach((v) => { try { v.pause() } catch (err) { /* 忽略 */ } })
+  } catch (err) { /* 忽略 */ }
+}
+
+/**
+ * 隐藏的层是 position:absolute 不在文档流里，布局会塌掉，浏览器会把里面两栏的 scrollTop 归零。
+ * 所以压栈前把当前层各栏的滚动位置记在那一层上，退回来渲染完再恢复。
+ */
+function capturePageScroll() {
+  const act = document.querySelector('.mr-sheet-page.is-active')
+  const out = {}
+  if (act) act.querySelectorAll('.md-side, .md-main').forEach((el, i) => { out[i] = Math.round(el.scrollTop) })
+  return out
+}
+
+function restorePageScroll(entry) {
+  if (!entry || !entry.scroll) return
+  const pages = document.querySelectorAll('.mr-sheet-page')
+  const page = pages[pages.length - 1]
+  if (!page) return
+  page.querySelectorAll('.md-side, .md-main').forEach((el, i) => {
+    const v = entry.scroll[i]
+    if (v != null) el.scrollTop = v
+  })
+}
+
+/** 有没有打开的灯箱 / Element 弹框（Esc 先给它们） */
+function hasVisibleOverlay() {
+  const list = document.querySelectorAll('.md-lb, .el-overlay')
+  for (const el of list) {
+    if (el.offsetWidth || el.offsetHeight || el.getClientRects().length) return true
+  }
+  return false
+}
+
+/** Esc：有上一层就退一层（回到合集），否则关弹窗。灯箱 / 弹框 / 全屏时让给它们处理 */
+function onSheetKey(e) {
+  if (!detail.open || !e || e.key !== 'Escape' || e.defaultPrevented) return
+  const t = e.target
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  if (document.fullscreenElement) return
+  if (hasVisibleOverlay()) return
+  e.preventDefault()
+  if (detail.stack.length > 1) backToCollection()
+  else closeSheet()
 }
 
 // 封面加载失败有两种原因：文件真的没了，或者浏览器缓存里还是旧的坏字节
@@ -1561,6 +1652,7 @@ function openDetail(row, ev) {
     grow.on = true
     growToSheet(from, row.cover)
   }
+  detail.stack.splice(0, detail.stack.length, { key: ++detail.seq, id: row && row.id, row, index: 0, total: 0, fromTitle: '' })
   detail.row = row
   detail.open = true
   if (row && row.id) {
@@ -1576,22 +1668,57 @@ function openDetail(row, ev) {
 }
 
 /**
- * 合集帖正文里的「查看详情帖」卡片：在同一个弹窗里换成目标帖。
- * 不新压历史，只改写当前这条的 mrdsSheet，这样「关闭 / 系统返回」仍然直接回到列表。
+ * 合集帖正文里的「查看详情帖」卡片：同一个弹窗里往上压一层（不销毁合集那一层），
+ * 压一条历史；返回按钮 / 浏览器返回 / Esc 逐层退回合集，关闭 / 关闭遮罩一次清栈回列表。
  */
 function onOpenLinkedPost(payload) {
   const id = Number(payload && payload.id)
-  if (!id || Number(detail.row && detail.row.id) === id) return
+  const top = topDetail()
+  if (!id || !top || Number(top.id) === id) return
+  // 离开这一层：把它正在播的视频暂停（实例还在，不暂停会继续出声）
+  const activePage = document.querySelector('.mr-sheet-page.is-active')
+  pauseSheetVideos(activePage)
   const target = rows.value.find((r) => Number(r.id) === id)
-  detail.row = target || { id }
+  const entry = {
+    key: ++detail.seq,
+    id,
+    row: {
+      ...(target || {}),
+      id,
+      title: (target && target.title) || (payload && payload.title) || ''
+    },
+    fromTitle: (top.row && top.row.title) || '',
+    index: Number(payload && payload.index) || 0,
+    total: Number(payload && payload.total) || 0
+  }
+  // 离开的这一层：隐藏后它的两栏会失去滚动位置，先记下来，退回来时恢复
+  top.scroll = capturePageScroll()
+  detail.stack.push(entry)
+  detail.row = entry.row
   try {
-    window.history.replaceState({ ...(window.history.state || {}), mrdsSheet: id }, '')
+    window.history.pushState({ ...(window.history.state || {}), mrdsSheet: id }, '')
   } catch (err) { /* 隐私模式忽略 */ }
   if (id && !seenIds.value.has(id)) {
     seenIds.value.add(id)
     markSeen(id).catch(() => {})
   }
 }
+
+/** 弹窗头部：当前这一层的定位（在上一层合集里是第几条） */
+const topPosText = computed(() => {
+  const t = topDetail()
+  if (!t || !t.index || !t.total) return ''
+  return '第 ' + t.index + ' / ' + t.total + ' 条'
+})
+
+/** 弹窗头部：上一层（合集）的标题 */
+const parentTitle = computed(() => {
+  const n = detail.stack.length
+  if (n < 2) return ''
+  const parent = detail.stack[n - 2]
+  const cur = detail.stack[n - 1]
+  return String((parent && parent.row && parent.row.title) || (cur && cur.fromTitle) || '')
+})
 
 /** 网格卡片上的收藏开关（不打开详情也能收藏） */
 async function toggleCardFav(row, ev) {
@@ -1875,8 +2002,13 @@ function armRestoreGuard(anchor, targetY) {
  * 详情抓完后就地更新列表那一行。
  * 之前只有弹窗里变了，卡片还是占位块/「待抓」角标，用户关掉弹窗看到"没更新"。
  */
-function onDetailLoaded(data) {
+function onDetailLoaded(data, entry) {
   if (!data || !data.id) return
+  // 栈里那一层的行也换成完整数据：返回合集时标题 / 面包屑才准
+  if (entry && entry.id != null && Number(entry.id) === Number(data.id)) {
+    entry.row = { ...(entry.row || {}), ...data }
+    if (entry === topDetail()) detail.row = entry.row
+  }
   const idx = rows.value.findIndex((r) => Number(r.id) === Number(data.id))
   if (idx < 0) return
   const row = rows.value[idx]
@@ -1898,7 +2030,7 @@ function cardDate(row) {
   return (row && (row.publishedTs || row.publishedAt)) || ''
 }
 
-function goFullPage(row) {
+function goFullPage(row, extra) {
   const id = row && row.id
   if (id == null) return
   // 点的那张卡此刻在视口里的位置 + 它属于第几页（用于只恢复必要的那几页）
@@ -1907,14 +2039,23 @@ function goFullPage(row) {
   const idx = rows.value.findIndex((r) => String(r.id) === String(id))
   const anchorPage = idx >= 0 ? pageStart.value + Math.floor(idx / size.value) : page.value
   saveListState({ id: String(id), top: rect ? Math.round(rect.top) : 0, page: anchorPage })
-  detail.open = false
+  closeDetailNow()
   try { window.history.replaceState({ ...(window.history.state || {}), mrdsSheet: undefined }, '') } catch (err) { /* 忽略 */ }
-  router.push('/tool/mrds/post/' + encodeURIComponent(String(id)))
+  // 从合集里钻进来再「展开整页」：带上来源，独立页也能「返回合集」
+  const query = {}
+  if (extra && extra.from) {
+    query.from = String(extra.from)
+    if (extra.index) query.n = String(extra.index)
+    if (extra.total) query.total = String(extra.total)
+  }
+  router.push({ path: '/tool/mrds/post/' + encodeURIComponent(String(id)), query })
 }
 
 /** 模板里用 @click="openFullPage"，Vue 会把事件对象传进来，所以这里不接参数 */
 function openFullPage() {
-  goFullPage(detail.row)
+  const top = topDetail()
+  const parent = detail.stack.length > 1 ? detail.stack[detail.stack.length - 2] : null
+  goFullPage(top ? top.row : detail.row, parent ? { from: parent.id, index: top.index, total: top.total } : null)
 }
 
 const visibleFeatured = computed(() => (featuredOpen.value ? featured.value : featured.value.slice(0, FEATURED_COLLAPSED)))
@@ -1979,6 +2120,7 @@ onMounted(async () => {
   window.addEventListener('scroll', onAnchorScroll, { passive: true })
   window.addEventListener('resize', onResize)
   window.addEventListener('popstate', onSheetPopState)
+  window.addEventListener('keydown', onSheetKey)
   loadDownloads()
   // 面板有未结束的记录时才定时刷新，结束了就停
   dlTimer = setInterval(() => {
@@ -2119,6 +2261,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onAnchorScroll)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('popstate', onSheetPopState)
+  window.removeEventListener('keydown', onSheetKey)
   if (scrollTimer) window.clearTimeout(scrollTimer)
   if (restoreGuardTimer) window.clearTimeout(restoreGuardTimer)
   if (anchorTimer) window.clearTimeout(anchorTimer)
@@ -2670,14 +2813,34 @@ watch(calOpen, (open) => {
         <div class="mr-sheet" :class="{ 'mr-sheet-grow': grow.on, 'mr-sheet-landed': grow.landed }">
         <button type="button" class="mr-sheet-close" title="关闭" @click="closeSheet()">✕</button>
         <div class="mr-sheet-head">
-          <span class="mr-sheet-title">条目详情</span>
+          <span class="mr-sheet-head-left">
+            <template v-if="detail.stack.length > 1">
+              <button
+                type="button"
+                class="mr-sheet-back"
+                :title="parentTitle ? '返回合集《' + parentTitle + '》' : '返回合集'"
+                @click="backToCollection()"
+              >← 返回合集</button>
+              <span v-if="parentTitle" class="mr-sheet-crumb" :title="parentTitle">{{ parentTitle }}</span>
+              <span v-if="topPosText" class="mr-sheet-pos">{{ topPosText }}</span>
+            </template>
+            <span v-else class="mr-sheet-title">条目详情</span>
+          </span>
           <span class="mr-sheet-tools">
             <button type="button" class="mr-btn mr-btn-sm" @click="openFullPage">展开整页</button>
             <button type="button" class="mr-btn mr-btn-sm" @click="closeSheet()">关闭</button>
           </span>
         </div>
         <div class="mr-sheet-body">
-          <MrdsDetail :post-id="detail.row && detail.row.id" @loaded="onDetailLoaded" @open-post="onOpenLinkedPost" />
+          <div
+            v-for="(it, i) in detail.stack"
+            :key="it.key"
+            class="mr-sheet-page"
+            :class="{ 'is-active': i === detail.stack.length - 1 }"
+            :aria-hidden="i === detail.stack.length - 1 ? 'false' : 'true'"
+          >
+            <MrdsDetail :post-id="it.row && it.row.id" @loaded="(d) => onDetailLoaded(d, it)" @open-post="onOpenLinkedPost" />
+          </div>
         </div>
         </div>
       </div>
@@ -2953,14 +3116,23 @@ watch(calOpen, (open) => {
 
 .mr-mask { position: fixed; inset: 0; background: rgba(6,8,12,.72); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 2000; }
 .mr-sheet { width: min(1680px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border-radius: 20px; background: var(--el-bg-color-overlay); border: 1px solid var(--el-border-color); overflow: hidden; }
-.mr-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--el-border-color-lighter); }
-.mr-sheet-title { font-size: 13.5px; font-weight: 600; }
-.mr-sheet-tools { display: inline-flex; gap: 8px; }
+.mr-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.mr-sheet-head-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.mr-sheet-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.mr-sheet-back { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--el-border-color); background: transparent; color: var(--el-text-color-regular); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.mr-sheet-back:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.mr-sheet-crumb { font-size: 12.5px; color: var(--el-text-color-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(46vw, 560px); }
+.mr-sheet-pos { flex: 0 0 auto; padding: 1px 8px; border-radius: 999px; background: var(--el-fill-color-lighter); color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; }
+.mr-sheet-tools { display: inline-flex; gap: 8px; flex: 0 0 auto; }
 /* min-height:0 是关键：flex 子项默认不肯缩到内容高度以下，
    缺了它 body 会被内容撑高、被 .mr-sheet 的 overflow:hidden 裁掉，滚轮也就没东西可滚（实测"鼠标滚不动"） */
 /* 详情弹窗里内容是左右两栏各自滚动，外层不再滚（否则会看到两个滚动条打架）。
    其它用这个容器的弹窗（如下载记录展开）内容都很矮，交给内部滚动即可。 */
-.mr-sheet-body { padding: 16px 18px 18px; flex: 1 1 auto; min-height: 0; overflow: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; }
+.mr-sheet-body { position: relative; padding: 16px 18px 18px; flex: 1 1 auto; min-height: 0; overflow: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; }
+/* 后退栈：每层一个 .mr-sheet-page。隐藏层用 visibility + 绝对定位（不是 display:none），
+   保留组件实例与展开状态；隐藏后脱离文档流会使两栏高度塌陷、scrollTop 被浏览器归零，退回时由 restorePageScroll 手动恢复。 */
+.mr-sheet-page { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.mr-sheet-page:not(.is-active) { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 /* 详情弹窗：左右两栏各自滚动。规则必须写在这里（父组件持有 .mr-sheet-body 的 data-v），
    写在详情组件里用 :deep(.mr-sheet-body) 是选不中的。 */
 /* 详情根元素也要能撑满弹窗可视高度，否则两栏会按内容长到 2400px，
