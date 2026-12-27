@@ -1575,6 +1575,24 @@ function openDetail(row, ev) {
   if (row && row.id) pushSheetEntry(row.id)
 }
 
+/**
+ * 合集帖正文里的「查看详情帖」卡片：在同一个弹窗里换成目标帖。
+ * 不新压历史，只改写当前这条的 mrdsSheet，这样「关闭 / 系统返回」仍然直接回到列表。
+ */
+function onOpenLinkedPost(payload) {
+  const id = Number(payload && payload.id)
+  if (!id || Number(detail.row && detail.row.id) === id) return
+  const target = rows.value.find((r) => Number(r.id) === id)
+  detail.row = target || { id }
+  try {
+    window.history.replaceState({ ...(window.history.state || {}), mrdsSheet: id }, '')
+  } catch (err) { /* 隐私模式忽略 */ }
+  if (id && !seenIds.value.has(id)) {
+    seenIds.value.add(id)
+    markSeen(id).catch(() => {})
+  }
+}
+
 /** 网格卡片上的收藏开关（不打开详情也能收藏） */
 async function toggleCardFav(row, ev) {
   if (ev) ev.stopPropagation()
@@ -2659,7 +2677,7 @@ watch(calOpen, (open) => {
           </span>
         </div>
         <div class="mr-sheet-body">
-          <MrdsDetail :post-id="detail.row && detail.row.id" @loaded="onDetailLoaded" />
+          <MrdsDetail :post-id="detail.row && detail.row.id" @loaded="onDetailLoaded" @open-post="onOpenLinkedPost" />
         </div>
         </div>
       </div>

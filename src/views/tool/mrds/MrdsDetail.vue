@@ -172,6 +172,49 @@
                   </button>
                 </div>
               </template>
+              <template v-else-if="item.type === 'link'">
+                <button
+                  v-if="item.postId"
+                  type="button"
+                  class="md-post-card"
+                  :title="item.title || ('帖子 #' + item.postId)"
+                  @click="openLinkedPost(item)"
+                >
+                  <span class="md-post-card-cover">
+                    <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
+                    <span v-else class="md-post-card-nocover">无图</span>
+                  </span>
+                  <span class="md-post-card-body">
+                    <span class="md-post-card-title">{{ item.title || ('帖子 #' + item.postId) }}</span>
+                    <span class="md-post-card-meta">
+                      <span v-if="item.videoCount > 0" class="md-post-card-play">▶ 可播放 · {{ item.videoCount }} 段</span>
+                      <span v-else class="md-post-card-plain">图文</span>
+                      <span class="md-post-card-sid">源站 #{{ item.sourceId }}</span>
+                    </span>
+                  </span>
+                  <span class="md-post-card-go">查看 ›</span>
+                </button>
+                <a
+                  v-else
+                  class="md-post-card md-post-card-out"
+                  :href="linkedHref(item)"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span class="md-post-card-cover">
+                    <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
+                    <span v-else class="md-post-card-nocover">源站</span>
+                  </span>
+                  <span class="md-post-card-body">
+                    <span class="md-post-card-title">{{ item.title || item.text || ('源站帖子 #' + item.sourceId) }}</span>
+                    <span class="md-post-card-meta">
+                      <span class="md-post-card-plain">本站暂未收录 · 去源站打开</span>
+                      <span class="md-post-card-sid">源站 #{{ item.sourceId }}</span>
+                    </span>
+                  </span>
+                  <span class="md-post-card-go">源站 ›</span>
+                </a>
+              </template>
             </template>
             <p v-if="!layout.length" class="md-state">正在抓取这条的正文与图集，通常 5–10 秒…（索引条目）</p>
           </div>
@@ -242,9 +285,11 @@ import { subtitleStylePlugin } from '@/components/player/plugins/subtitleStyle'
 import request from '@/utils/request'
 import { fetchUserFlags, markSeen, toggleFav } from '@/utils/webUserItem'
 import { ownerHeaders } from '@/utils/webOwner'
+import { useRouter } from 'vue-router'
 
 
-const emit = defineEmits(['loaded'])
+const emit = defineEmits(['loaded', 'open-post'])
+const router = useRouter()
 
 const props = defineProps({
   /** 本站主键（列表里的 row.id） */
@@ -843,6 +888,11 @@ function unwrap(body) {
 }
 
 async function load() {
+  // 从合集卡片跳到另一条帖子时，上一条的抓取轮询必须停掉，否则它会把旧数据写回来
+  if (detailPollTimer) {
+    clearInterval(detailPollTimer)
+    detailPollTimer = null
+  }
   if (props.post) {
     row.value = props.post
     emit('loaded', props.post)
@@ -851,6 +901,7 @@ async function load() {
   if (props.postId == null) return
   loading.value = true
   error.value = ''
+  row.value = null
   try {
     const data = unwrap(await request({ url: '/tool/web/post/' + props.postId, method: 'get', silent: true }))
     row.value = data && data.title ? data : null
@@ -880,7 +931,7 @@ async function ensureDetail() {
   const id = row.value && row.value.id
   if (!id) return
   const blocks = Array.isArray(row.value.blocks) ? row.value.blocks : []
-  const hasText = blocks.some((b) => b && b.type === 'text')
+  const hasText = blocks.some((b) => b && (b.type === 'text' || b.type === 'link'))
   const hasImages = blocks.some((b) => b && b.type === 'image')
   // 后台补齐只抓文字不抓图：文字有、图没有时也要补抓一次，否则这条永远看不到图
   const needImages = !hasImages && Number(row.value.imageCount) > 0
@@ -980,14 +1031,15 @@ onBeforeUnmount(() => {
 })
 
 /**
- * 正文排版：文字按原顺序成段，全部图片收拢成一个瀑布流块（放在第一张图的位置）。
- * 源站的图多是 800×1200 的竖版整屏截图，固定高度裁切会把内容切掉，
- * 所以这里不裁切 —— 靠 CSS 多列自适应，一屏能同时看到 4–5 张完整图。
+ * 正文排版：严格按 blocks 顺序（源站顺序）输出文字、连续图片组成的图集、合集条目链接卡片。
+ * 连续图片才并成一个瀑布流块；出现文字/链接就断开图集，后面的图片另起一块。
+ * 源站的图多是 800×1200 的竖版整屏截图，不裁切 —— 靠 CSS 自适应。
  */
 const layout = computed(() => {
   const blocks = (row.value && row.value.blocks) || []
   const out = []
   let gallery = null
+  let lastImg = ''
   for (const b of blocks) {
     if (!b || !b.type) continue
     if (b.type === 'image' && b.url) {
@@ -996,16 +1048,55 @@ const layout = computed(() => {
         out.push(gallery)
       }
       gallery.items.push(b.url)
+      lastImg = b.url
       continue
     }
+    gallery = null
     if (b.type === 'text' && b.text) {
       // 弹窗里把「关键词：…」并入标签行；独立页头部标签由父组件渲染，仍保留原文
       if (!props.standalone && /^\s*关键词\s*[：:]/.test(String(b.text)) && /#[^\s#]+/.test(String(b.text))) continue
       out.push({ type: 'text', text: b.text })
+      continue
+    }
+    if (b.type === 'link' && b.sourceId) {
+      out.push({
+        type: 'link',
+        postId: b.postId == null ? null : Number(b.postId),
+        sourceId: String(b.sourceId),
+        title: b.title || '',
+        cover: b.cover || lastImg || '',
+        videoCount: Number(b.videoCount || 0),
+        imageCount: Number(b.imageCount || 0),
+        href: b.url || b.href || '',
+        text: b.text || ''
+      })
     }
   }
   return out
 })
+
+/** 合集帖里的详情帖卡片：本站有就在当前详情里打开；没有则去源站 */
+function openLinkedPost(item) {
+  const id = item && Number(item.postId)
+  if (!id) return
+  if (props.standalone) {
+    if (String(props.postId) === String(id)) return
+    router.push('/tool/mrds/post/' + encodeURIComponent(String(id)))
+    return
+  }
+  emit('open-post', { id })
+}
+
+/** 库里没收录的目标帖：把 /archives/N/ 相对路径拼成源站绝对地址 */
+function linkedHref(item) {
+  const href = String((item && item.href) || '')
+  const base = String((row.value && row.value.url) || '') || (typeof location !== 'undefined' ? location.href : '')
+  try {
+    return new URL(href, base).toString()
+  } catch (err) {
+    return href
+  }
+}
 
 watch(() => row.value && row.value.id, () => {
   tagsExpanded.value = false
@@ -1137,6 +1228,20 @@ watch(() => [props.postId, props.post], load)
 .md-gcell { display: block; break-inside: avoid; margin: 0 0 8px; border-radius: 10px; overflow: hidden; background: #1b2027; line-height: 0; }
 .md-gcell img { width: 100%; height: auto; display: block; transition: transform .18s ease; }
 .md-gcell:hover img { transform: scale(1.02); }
+
+/* ---------- 合集帖里的详情帖卡片 ---------- */
+.md-post-card { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--el-border-color-light); border-radius: 10px; background: var(--el-fill-color-lighter); color: var(--el-text-color-primary); font: inherit; text-align: left; cursor: pointer; }
+button.md-post-card:hover, a.md-post-card:hover { border-color: var(--el-color-primary); }
+.md-post-card-out { text-decoration: none; }
+.md-post-card-cover { flex: 0 0 64px; height: 84px; border-radius: 6px; overflow: hidden; background: var(--el-fill-color); display: grid; place-items: center; }
+.md-post-card-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.md-post-card-nocover { font-size: 11.5px; color: var(--el-text-color-secondary); }
+.md-post-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.md-post-card-title { font-size: 13.5px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.md-post-card-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11.5px; color: var(--el-text-color-secondary); }
+.md-post-card-play { color: var(--el-color-primary); font-weight: 600; }
+.md-post-card-plain { color: var(--el-text-color-secondary); }
+.md-post-card-go { flex: none; font-size: 12px; color: var(--el-color-primary); }
 
 @media (max-width: 1100px) {
   /* 移动端顺序：标题/标签/日期 → 视频 → 正文与图集。
