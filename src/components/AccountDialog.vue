@@ -7,6 +7,9 @@
   URL：打开/切 tab 时 ?account=profile|messages|favorites|history|security；关闭只去掉 account，保留其它 query。
   形态：宽 720px、最高 86vh、面板头部固定 + 内容区内部滚动；点遮罩 / × / Esc 关闭，底层页面与滚动位置不动。
   内容：沿用 30aitool 风格的 5 tab（个人资料 / 消息 / 收藏 / 历史 / 账号设置），未登录显示 AccountGuestCard。
+  m05652：已登录的 5 tab 共用一个固定高度的窗体（min(800px, 86vh)）；tab 切换只替换中间内容，
+    不再随内容变高变矮导致整个弹窗上下跳；切换过的 tab 在本次打开期间由 KeepAlive 缓存（不重复请求），
+    切换时内容区滚回顶部；关闭弹窗即销毁缓存，下次打开仍取最新数据。
 -->
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -51,6 +54,7 @@ function onAvatarClick() {
 
 /* ================================================================ 模态外壳：遮罩 / Esc / 焦点 / 滚动锁 */
 const panelRef = ref(null)
+const bodyRef = ref(null)
 let triggerEl = null
 let bodyOverflowBeforeLock = ''
 let openedOnce = false
@@ -117,6 +121,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true)
   if (visible.value) document.body.style.overflow = bodyOverflowBeforeLock
 })
+
+/* ================================================================ tab 切换（m05652） */
+// 内容区是同一个滚动容器：从滚动过的列表切到另一个 tab 时浏览器不会自动归零
+// （缓存过的 tab 高度不变，旧 scrollTop 会原样保留，看起来像落在新 tab 的中段）。
+// 这里在每次 tab 变化后把内容区滚回顶部——只切 tab，不动底层页面。
+watch(activeKey, async () => {
+  await nextTick()
+  if (bodyRef.value) bodyRef.value.scrollTop = 0
+})
 </script>
 
 <template>
@@ -125,6 +138,7 @@ onBeforeUnmount(() => {
       <div
         ref="panelRef"
         class="qt-acct-dialog__panel"
+        :class="{ 'qt-acct-dialog__panel--guest': !state.token }"
         role="dialog"
         aria-modal="true"
         aria-labelledby="qt-acct-dialog-title"
@@ -145,7 +159,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="qt-acct-dialog__body">
+        <div ref="bodyRef" class="qt-acct-dialog__body">
           <div class="acct-page" data-testid="account-page">
             <template v-if="state.token">
               <section class="acct-hero" aria-label="账号信息">
@@ -183,7 +197,11 @@ onBeforeUnmount(() => {
               </nav>
 
               <section class="acct-panel" role="tabpanel" :aria-label="activeTab.label">
-                <component :is="activeTab.component" :key="activeKey" />
+                <!-- m05652：KeepAlive 只缓存本次打开期间的 tab 状态与列表数据（不再切一次就 remount + 重新请求）；
+                     关闭弹窗时整个弹窗随 v-if 销毁，缓存一并释放，下次打开仍是新数据。 -->
+                <KeepAlive>
+                  <component :is="activeTab.component" :key="activeKey" />
+                </KeepAlive>
               </section>
             </template>
 
@@ -219,6 +237,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 100%;
   max-width: 720px;
+  /* m05652：已登录 tab 窗体固定高度（上限 800px / 86vh）。此前只设 max-height、高度随内容走，
+     居中后切换 tab（及列表 loading → 数据到达）会让整个弹窗上下跳最多 120px 左右。
+     固定后各 tab 共用同一外框，只有中间内容区在变（内部滚动）。 */
+  height: min(800px, 86vh);
   max-height: 86vh;
   border: 1px solid var(--qt-border);
   border-radius: var(--qt-radius-lg);
@@ -229,6 +251,10 @@ onBeforeUnmount(() => {
 }
 .qt-acct-dialog__panel:focus {
   outline: none;
+}
+/* 未登录（访客卡）没有 tab 切换，保留自适应高度，不撑出一个空窗体 */
+.qt-acct-dialog__panel--guest {
+  height: auto;
 }
 
 .qt-acct-dialog__head {
