@@ -249,4 +249,7 @@
   - 桌面 1280×800 截图目检：首页、每日大赛（亮/暗）、Cron、登录、去水印、个人中心访客弹窗（暗）正常；详见 HANDOFF §69。
 - **仍然遗留**：`MrdsTool.vue` 旧样式块未删（死样式）；后端 `toolDesc` 长文案未改（页面仍用 `toolCopy.js` 短文案覆盖）；字体 regular/woff2 分包仍走 bootcdn（semibold 已本地化）；`/tools` 排序/筛选状态不写地址栏（旧行为）。
 - **2026-12-31 追加 · 每日大赛内容区拉满**：用户要求「每日大赛页面的内容区宽度拉满」——`MrdsTool.vue` 的 `ToolLayout` `max-width="1232px"` → `max-width="none"`（铺满 AppShell 内容区）。实测：1920 视口内容宽 1617（x 248→1865，原 1232 / x 440.5→1672.5），卡片网格 6 列 × 257.8、末列 right=1865 贴齐；1280 不变（1000.7 / 4 列 × 239.7）；390×844 宽 343 / 2 列；overflowX 无溢出、0 报错。此刻三套宽度并存（首页/全部工具 1400，每日大赛/分栏工具页铺满，阅读型工具 880），统一容器留给「栅格对齐」专项。
+- **2026-12-31 追加 · 浏览位置提示改悬浮 + 已浏览进度竖线**：
+  - 「上次看到」「上次浏览停在」两条提示从文档流内 `.mr-resume`（虚线横条）改为 **fixed 悬浮栈** `.mr-float-stack`（内容区左下角，left = rail + 20px、bottom 20px、最大宽 460px；`--qt-bg-elevated` + 1px `--qt-border` + `--qt-shadow-pop`；容器 pointer-events:none、条目 auto；≤1023.98px 时 left/right 12px bottom 12px）。出现/消失不再撑动下方内容（实测 `.mr-featured` top 有/无提示都 = 207）。其它 `.mr-resume`（facetsError / dateJumped / anchorRestored / mr-newer）仍在文档流里。
+  - 「已浏览进度竖线」`.mr-scrollline`：内容区右侧 **fixed** 竖线（right 16px、垂直居中、高 44vh、宽 3px、圆角 999、底色 `--qt-border-strong`）；内层 `.mr-scrollline__fill` 用 `--qt-success` 绿色从顶向下填充。语义 = **视口底边扫过的比例**：`pct = min(scrollHeight, scrollY + innerHeight) / scrollHeight`，所以「浏览过（滚过）的位置」绿色、下方没滚到的是灰色；页面不可滚（scrollHeight − innerHeight ≤ 24）时 `v-show` 隐藏。监听 scroll / resize + ResizeObserver(document.body) 用 rAF 节流，卸载时清理。实测 1920×1080：初载 fill 53.1%（1080/2033）、滚到 scrollY=900 后 97.4%；颜色 rgb(26,122,85) / rgb(204,204,204)（亮色 token）。z-index 50，pointer-events none。
 

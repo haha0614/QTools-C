@@ -190,6 +190,30 @@ const lastAnchor = ref(null)
 /** 回到顶部按钮：滚过一屏才出现，免得一进页面就挡内容 */
 const showTopBtn = ref(false)
 
+/** 已浏览进度竖线（2026-12-31）：内容区右侧固定竖线；视口底边扫过的比例（%）算「浏览过」——上方绿色、下方灰色 */
+const scrollLinePct = ref(0)
+const scrollLineVisible = ref(false)
+let scrollLineRaf = 0
+let scrollLineRO = null
+function updateScrollLine() {
+  scrollLineRaf = 0
+  if (typeof window === 'undefined') return
+  const el = document.documentElement
+  const total = el.scrollHeight
+  const max = total - window.innerHeight
+  scrollLineVisible.value = max > 24
+  if (max <= 0) {
+    scrollLinePct.value = 0
+    return
+  }
+  const seen = Math.min(total, window.scrollY + window.innerHeight)
+  scrollLinePct.value = Math.round((seen / total) * 1000) / 10
+}
+function onScrollLine() {
+  if (scrollLineRaf) return
+  scrollLineRaf = window.requestAnimationFrame(updateScrollLine)
+}
+
 function readView() {
   if (typeof window === 'undefined') return 'grid'
   const raw = String(window.location.hash || '').replace(/^#/, '')
@@ -2112,6 +2136,13 @@ onMounted(async () => {
   document.documentElement.style.overflowAnchor = 'none'
   document.body.style.overflowAnchor = 'none'
   lastSeen.value = readLastSeen()
+  window.addEventListener('scroll', onScrollLine, { passive: true })
+  window.addEventListener('resize', onScrollLine)
+  if (typeof ResizeObserver !== 'undefined') {
+    scrollLineRO = new ResizeObserver(onScrollLine)
+    scrollLineRO.observe(document.body)
+  }
+  onScrollLine()
   const widgetLoads = Promise.allSettled([loadFacets(), loadFeatured(), loadPinned()])
   loadUserFlags()
   window.addEventListener('scroll', onWindowScroll, { passive: true })
@@ -2239,6 +2270,7 @@ onMounted(async () => {
   else await load(true)
   autoRefresh()
   await nextTick()
+  updateScrollLine()
 
   // 从详情页返回（?focus=id）：以用户点的那一条为准，其它定位逻辑一律让路
   const focusId = Number(route.query && route.query.focus)
@@ -2271,6 +2303,10 @@ onBeforeUnmount(() => {
   if (tagSearchTimer) window.clearTimeout(tagSearchTimer)
   if (dayCountsTimer) window.clearTimeout(dayCountsTimer)
   if (dlTimer) clearInterval(dlTimer)
+  window.removeEventListener('scroll', onScrollLine)
+  window.removeEventListener('resize', onScrollLine)
+  if (scrollLineRO) { scrollLineRO.disconnect(); scrollLineRO = null }
+  if (scrollLineRaf) { window.cancelAnimationFrame(scrollLineRaf); scrollLineRaf = 0 }
   listSeq += 1
   facetsSeq += 1
   tagSearchSeq += 1
@@ -2571,13 +2607,22 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date" @click="loadFacets">重试</button>
       </div>
 
-      <!-- 上次浏览位置：刷新/隔天回来时一键回到那条，不用往下翻几百条 -->
-      <div v-if="lastSeen" class="mr-resume">
-        <span class="mr-resume-text">上次看到（{{ lastSeenAgo }}）：{{ lastSeen.title }}</span>
-        <button type="button" class="mr-chip mr-chip-date" :disabled="locating" @click="gotoLastSeen">
-          {{ locating ? '定位中…' : '回到那条' }}
-        </button>
-        <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissLastSeen">×</button>
+      <!-- 悬浮提示（2026-12-31）：上次看到 / 上次浏览停在 改成 fixed 悬浮（左下角），不占文档流，出现时不再把下方内容顶跳 -->
+      <div v-if="lastSeen || lastAnchor" class="mr-float-stack" role="region" aria-label="浏览位置提示">
+        <div v-if="lastSeen" class="mr-float-item" data-testid="float-last-seen">
+          <span class="mr-float-text">上次看到（{{ lastSeenAgo }}）：{{ lastSeen.title }}</span>
+          <button type="button" class="mr-chip mr-chip-date" :disabled="locating" @click="gotoLastSeen">
+            {{ locating ? '定位中…' : '回到那条' }}
+          </button>
+          <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissLastSeen">×</button>
+        </div>
+        <div v-if="lastAnchor" class="mr-float-item" data-testid="float-last-anchor">
+          <span class="mr-float-text">上次浏览停在 {{ anchorAgo }}：{{ anchorTitle }}</span>
+          <button type="button" class="mr-chip mr-chip-date" :disabled="locating" @click="jumpToAnchor">
+            {{ locating ? '定位中…' : '回去' }}
+          </button>
+          <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissAnchor">×</button>
+        </div>
       </div>
 
       <!-- 日期跳转提示：让用户知道现在不在最新位置，并给一键返回 -->
@@ -2587,16 +2632,7 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="clearDate">×</button>
       </div>
 
-      <!-- 上次浏览位置：只提示，不自动跳。想去才点「回去」，否则当没发生 -->
-      <div v-if="lastAnchor" class="mr-resume">
-        <span class="mr-resume-text">
-          上次浏览停在 {{ anchorAgo }}：{{ anchorTitle }}
-        </span>
-        <button type="button" class="mr-chip mr-chip-date" :disabled="locating" @click="jumpToAnchor">
-          {{ locating ? '定位中…' : '回去' }}
-        </button>
-        <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissAnchor">×</button>
-      </div>
+      <!-- 上次浏览停在… 已并入上方 .mr-float-stack 悬浮提示（2026-12-31） -->
 
       <!-- 已经从上次位置跳回来之后，给一个"回到最新"的出口 -->
       <div v-if="anchorRestored" class="mr-newer">
@@ -2991,6 +3027,11 @@ watch(calOpen, (open) => {
         </div>
       </div>
     </Transition>
+
+    <!-- 已浏览进度竖线（2026-12-31）：内容区右侧固定；滚过（浏览过）的部分绿色，剩下灰色。不占位、不拦点击 -->
+    <div v-show="scrollLineVisible" class="mr-scrollline" aria-hidden="true">
+      <div class="mr-scrollline__fill" :style="{ height: scrollLinePct + '%' }"></div>
+    </div>
   </ToolLayout>
 </template>
 
@@ -3672,6 +3713,18 @@ watch(calOpen, (open) => {
 .mr-btn { padding: 7px 16px; border-radius: var(--qt-radius-md); border: 1px solid var(--qt-border); background: var(--qt-bg-card); color: var(--qt-text-secondary); font-size: 13px; cursor: pointer; text-decoration: none; }
 .mr-btn:hover { border-color: var(--qt-border-strong); color: var(--qt-text-primary); }
 .card.mr-hit, .row.mr-hit, .crow.mr-hit { outline: 2px solid var(--qt-primary); outline-offset: 2px; }
+
+/* ===== 悬浮提示条（2026-12-31）：上次看到 / 上次浏览停在 → fixed 悬浮左下，不占文档流、不再把下方内容顶跳 ===== */
+.mr-float-stack { position: fixed; left: calc(var(--qt-rail-w, 208px) + 20px); bottom: 20px; z-index: 58; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: min(460px, calc(100vw - var(--qt-rail-w, 208px) - 40px)); pointer-events: none; }
+.mr-float-item { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--qt-border); border-radius: var(--qt-radius-md); background: var(--qt-bg-elevated); box-shadow: var(--qt-shadow-pop); }
+.mr-float-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--qt-text-secondary); }
+.mr-float-item .mr-chip { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 1023.98px) {
+  .mr-float-stack { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+}
+/* ===== 已浏览进度竖线（2026-12-31）：内容区右侧固定竖线；浏览过（滚过）的部分绿色，剩余灰色 ===== */
+.mr-scrollline { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); width: 3px; height: 44vh; border-radius: 999px; background: var(--qt-border-strong); overflow: hidden; z-index: 50; pointer-events: none; }
+.mr-scrollline__fill { position: absolute; left: 0; top: 0; width: 100%; border-radius: 999px; background: var(--qt-success); transition: height .12s linear; }
 
 @media (max-width: 1120px) {
   .head-tools { flex: 1 1 100%; }
