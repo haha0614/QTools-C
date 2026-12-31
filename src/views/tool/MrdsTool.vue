@@ -25,6 +25,7 @@ import MrdsCalendar from './mrds/MrdsCalendar.vue'
 import { reportToolVisit } from '@/api/tool.js'
 import MrdsDetail from './mrds/MrdsDetail.vue'
 import { ElMessage } from 'element-plus'
+import { Search, Operation, ArrowDown, MagicStick, Star, StarFilled } from '@element-plus/icons-vue'
 
 const SOURCE = 'mrds'
 const router = useRouter()
@@ -2117,6 +2118,7 @@ onMounted(async () => {
   window.addEventListener('wheel', onUserWheel, { passive: true })
   window.addEventListener('touchmove', markUser, { passive: true })
   window.addEventListener('keydown', markUser)
+  window.addEventListener('keydown', onSearchKey)
   window.addEventListener('scroll', onAnchorScroll, { passive: true })
   window.addEventListener('resize', onResize)
   window.addEventListener('popstate', onSheetPopState)
@@ -2258,6 +2260,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('wheel', onUserWheel, { passive: true })
   window.removeEventListener('touchmove', markUser, { passive: true })
   window.removeEventListener('keydown', markUser)
+  window.removeEventListener('keydown', onSearchKey)
   window.removeEventListener('scroll', onAnchorScroll)
   window.removeEventListener('resize', onResize)
   window.removeEventListener('popstate', onSheetPopState)
@@ -2273,6 +2276,102 @@ onBeforeUnmount(() => {
   tagSearchSeq += 1
   dayCountsSeq += 1
 })
+
+/* ===== 改版 v2（2026-12-29）：页头统计 / 更多筛选计数 / 已选条件摘要 / 关键词快捷键 ===== */
+const searchInput = ref(null)
+const fmtCount = (n) => Number(n || 0).toLocaleString('en-US')
+function orientNum(key) {
+  const hit = (facets.orientations || []).find((x) => String(x.o || '') === key)
+  const n = hit ? Number(hit.c || 0) : 0
+  return n ? n.toLocaleString('en-US') : ''
+}
+/** 今日新增：facets.dates 里日期等于今天的那一项 */
+const todayCount = computed(() => {
+  const d = new Date()
+  const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+  const hit = (facets.dates || []).find((x) => x && x.date === key)
+  return hit ? Number(hit.count || 0) : 0
+})
+const headStatText = computed(() => {
+  const base = fmtCount(Number(facets.total) || total.value || 0) + ' 条'
+  return todayCount.value ? base + ' · 今日 ' + fmtCount(todayCount.value) : base
+})
+/** 「更多筛选」按钮上的角标：收在面板里的已选项 */
+const moreFilterCount = computed(() => (minVideos.value ? 1 : 0) + (userFilter.value ? 1 : 0) + (tagsSelected.value.length ? 1 : 0))
+/** 已选条件摘要：让当前生效的筛选一眼可见，并支持单个移除 */
+const activeChips = computed(() => {
+  const list = []
+  if (videoType.value) list.push({ key: 'type', label: '类型', text: videoType.value === 'video' ? '视频' : '图文', arg: '' })
+  if (orientation.value) list.push({ key: 'orient', label: '方向', text: orientation.value === 'l' ? '横屏' : '竖屏', arg: '' })
+  if (dateFrom.value || dateTo.value) {
+    const range = dateFrom.value ? (dateTo.value && dateTo.value !== dateFrom.value ? dateFrom.value + ' ~ ' + dateTo.value : dateFrom.value) : '截至 ' + dateTo.value
+    list.push({ key: 'date', label: '时间', text: range + (dateAsFilter.value ? ' · 只看这段时间' : ''), arg: '' })
+  }
+  if (minVideos.value) list.push({ key: 'minV', label: '段数', text: '≥' + minVideos.value + ' 段', arg: '' })
+  if (userFilter.value) list.push({ key: 'user', label: '我的', text: userFilter.value === 'fav' ? '收藏' : (userFilter.value === 'seen' ? '浏览记录' : '未看'), arg: '' })
+  for (const t of tagsSelected.value) list.push({ key: 'tag', label: '#', text: t, arg: t })
+  if (category.value) list.push({ key: 'category', label: '分类', text: category.value, arg: '' })
+  const kw = String(q.value || '').trim()
+  if (kw) list.push({ key: 'q', label: '搜索', text: kw, arg: '' })
+  return list
+})
+function clearChip(chip) {
+  if (!chip) return
+  switch (chip.key) {
+    case 'type': pickVideoType(''); break
+    case 'orient': pickOrientation(''); break
+    case 'date': clearDate(); break
+    case 'minV': pickMinVideos(''); break
+    case 'user': pickUserFilter(userFilter.value); break
+    case 'tag': toggleTag(chip.arg); break
+    case 'category': pickCategory(category.value); break
+    case 'q': q.value = ''; onSearch(); break
+  }
+}
+function clearAllFilters() {
+  q.value = ''
+  category.value = ''
+  videoType.value = ''
+  minVideos.value = ''
+  orientation.value = ''
+  userFilter.value = ''
+  tagsSelected.value = []
+  dateJumped.value = ''
+  calRange.value = []
+  dateFrom.value = ''
+  dateTo.value = ''
+  datePickerValue.value = null
+  applyFilterChange()
+}
+/** 空态标题：收藏/浏览记录空与筛选无命中，说法不同 */
+const emptyTitle = computed(() => {
+  const filtered = Boolean(q.value || category.value || tagsSelected.value.length
+    || (dateAsFilter.value && (dateFrom.value || dateTo.value))
+    || videoType.value || minVideos.value || orientation.value)
+  if (userFilter.value === 'fav' && !filtered) return '还没有收藏'
+  if (userFilter.value === 'seen' && !filtered) return '还没有浏览记录'
+  return '没有找到匹配的内容'
+})
+/** 全局按 / 聚焦搜索框（弹层打开或在输入时不抢） */
+function onSearchKey(e) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+  if (detail.open) return
+  const t = e.target
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  const el = searchInput.value
+  if (!el) return
+  e.preventDefault()
+  el.focus()
+  if (el.select) el.select()
+}
+/** 搜索框内按 Esc：清空关键词并失焦（清空后重新拉列表） */
+function onSearchEsc(e) {
+  if (e.key !== 'Escape') return
+  const el = searchInput.value
+  if (!el || document.activeElement !== el) return
+  if (q.value) { q.value = ''; applyFilterChange() }
+  el.blur()
+}
 
 watch(() => [q.value], () => { /* 由 onSearch 触发，避免每次输入都请求 */ })
 watch(tagQuery, () => {
@@ -2294,34 +2393,31 @@ watch(calOpen, (open) => {
 
 <template>
   <ToolLayout
+    class="mrds-tl"
     title="每日大赛"
     :local-only="false"
-    max-width="none"
+    max-width="1232px"
+    hide-crumbs
   >
+    <template #titleExtra>
+      <span class="head-stat">{{ headStatText }}</span>
+    </template>
     <template #headActions>
-        <input
-          v-model="q"
-          class="mr-search"
-          type="search"
-          placeholder="搜索标题 / 标签 / 正文…（多个词用空格分隔）"
-          @keyup.enter="onSearch"
-        />
-
-        <!-- 视图是"怎么看"而不是"看什么"，常驻在外面，切一次就是一次设置 -->
-        <div class="mr-views" role="group" aria-label="视图">
-          <button
-            v-for="v in VIEWS"
-            :key="v.value"
-            type="button"
-            class="mr-view"
-            :class="{ on: view === v.value }"
-            :title="v.title"
-            @click="setView(v.value)"
-          >
-            {{ v.label }}
-          </button>
-        </div>
-
+      <div class="head-tools">
+        <label class="search-box">
+          <el-icon :size="16"><Search /></el-icon>
+          <input
+            ref="searchInput"
+            v-model="q"
+            type="search"
+            placeholder="搜索标题 / 标签 / 分类…"
+            aria-label="搜索标题 / 标签 / 分类"
+            autocomplete="off"
+            @keyup.enter="onSearch"
+            @keydown="onSearchEsc"
+          />
+          <kbd>/</kbd>
+        </label>
         <!-- 人工复核过的情境片单；静态页，不占接口，新窗口打开以免打乱这里的滚动位置 -->
         <a
           class="mr-curation"
@@ -2330,6 +2426,7 @@ watch(calOpen, (open) => {
           rel="noopener"
           title="按情境整理的专题片单：隔墙、墙洞、桌下、夫前、电话里、不知情…"
         >隐秘在场 ↗</a>
+      </div>
     </template>
     <!-- 从整页返回时的骨架屏：避免"白屏一大片" -->
     <div v-if="restoring" class="mr-skel-wrap" aria-hidden="true">
@@ -2343,138 +2440,135 @@ watch(calOpen, (open) => {
       </div>
     </div>
     <div class="mrds" :class="{ 'mr-restoring': restoring }">
-      <!-- 筛选区 -->
-      <div class="mr-bar">
-        <div class="mr-cats">
-        <button
-          v-for="c in [{ name: '', label: '全部' }].concat(facets.categories.map((x) => ({ name: x.name, label: x.name + '(' + x.count + ')' })))"
-          :key="c.name || 'all'"
-          type="button"
-          class="mr-chip"
-          :class="{ on: category === c.name }"
-          @click="pickCategory(c.name)"
-        >
-          {{ c.label }}
-        </button>
+      <!-- 控制台：分类轨 + 一行筛选 + 折叠的更多筛选 + 已选条件摘要 -->
+      <div class="deck">
+        <div class="cat-rail" role="tablist" aria-label="分类">
+          <button
+            type="button"
+            class="cat"
+            :class="{ 'is-on': category === '' }"
+            role="tab"
+            :aria-selected="category === ''"
+            @click="pickCategory('')"
+          ><span>全部</span><span class="cnt">{{ fmtCount(facets.total) }}</span></button>
+          <button
+            v-for="c in facets.categories"
+            :key="c.name"
+            type="button"
+            class="cat"
+            :class="{ 'is-on': category === c.name }"
+            role="tab"
+            :aria-selected="category === c.name"
+            @click="pickCategory(c.name)"
+          ><span>{{ c.name }}</span><span class="cnt">{{ fmtCount(c.count) }}</span></button>
         </div>
 
+        <div class="deck-row">
+          <div class="seg" role="group" aria-label="内容类型">
+            <span class="seg-label">类型</span>
+            <button type="button" :class="{ 'is-on': videoType === '' }" :aria-pressed="videoType === ''" @click="pickVideoType('')">全部</button>
+            <button type="button" :class="{ 'is-on': videoType === 'video' }" :aria-pressed="videoType === 'video'" @click="pickVideoType('video')">视频</button>
+            <button type="button" :class="{ 'is-on': videoType === 'image' }" :aria-pressed="videoType === 'image'" @click="pickVideoType('image')">图文</button>
+          </div>
+          <div class="seg" role="group" aria-label="画面方向">
+            <span class="seg-label">方向</span>
+            <button type="button" :class="{ 'is-on': orientation === '' }" :aria-pressed="orientation === ''" @click="pickOrientation('')">全部</button>
+            <button type="button" :class="{ 'is-on': orientation === 'l' }" :aria-pressed="orientation === 'l'" :title="orientationHint" @click="pickOrientation('l')">横屏<span v-if="orientNum('l')" class="cnt">{{ orientNum('l') }}</span></button>
+            <button type="button" :class="{ 'is-on': orientation === 'p' }" :aria-pressed="orientation === 'p'" :title="orientationHint" @click="pickOrientation('p')">竖屏<span v-if="orientNum('p')" class="cnt">{{ orientNum('p') }}</span></button>
+          </div>
+          <div class="seg" role="group" aria-label="时间">
+            <span class="seg-label">时间</span>
+            <button type="button" :class="{ 'is-on': !dateFrom && !dateTo }" :aria-pressed="!dateFrom && !dateTo" @click="clearDate">全部时间</button>
+            <button type="button" :class="{ 'is-on': Boolean(dateFrom || dateTo) && dateMode === 'day' }" :aria-pressed="Boolean(dateFrom || dateTo) && dateMode === 'day'" @click="setDateMode('day')">按日</button>
+            <button type="button" :class="{ 'is-on': Boolean(dateFrom || dateTo) && dateMode === 'month' }" :aria-pressed="Boolean(dateFrom || dateTo) && dateMode === 'month'" @click="setDateMode('month')">按月</button>
+            <!-- 自建月历：每格显示当天条数，点一天就跳过去（Element 的日期控件不支持自定义每格内容） -->
+            <el-popover v-model:visible="calOpen" placement="bottom-start" :width="320" trigger="click" popper-class="mr-cal-popper">
+              <template #reference>
+                <button type="button" class="mr-cal-btn" :class="{ 'is-on': Boolean(calOpen || dateFrom || dateTo) }">
+                  {{ dateFrom ? (dateTo && dateTo !== dateFrom ? dateFrom + ' ~ ' + dateTo : dateFrom) : (dateTo ? '截至 ' + dateTo : '选择日期') }}
+                </button>
+              </template>
+              <MrdsCalendar
+                v-model="calRange"
+                :counts="dayCounts"
+                :init-month="dateFrom ? dateFrom.slice(0, 7) : ''"
+                @pick="onCalendarPick"
+                @month="onCalendarMonth"
+              />
+              <p v-if="dayCountsError" class="mr-drawer-hint mr-err">
+                {{ dayCountsError }}
+                <button type="button" class="mr-chip mr-chip-sm" @click="loadDayCounts(calMonth)">重试</button>
+              </p>
+              <p v-else-if="dayCountsLoading" class="mr-drawer-hint">正在统计本月每天的数量…</p>
+              <div class="mr-cal-foot">
+                <label class="mr-cal-filter">
+                  <input v-model="dateAsFilter" type="checkbox" @change="onDateFilterToggle" />
+                  只看这段时间
+                </label>
+                <button type="button" class="mr-chip mr-chip-sm" @click="clearDate">清除</button>
+              </div>
+            </el-popover>
+          </div>
+          <div class="deck-right">
+            <button
+              type="button"
+              class="more-btn"
+              :aria-expanded="filtersOpen ? 'true' : 'false'"
+              @click="filtersOpen = !filtersOpen"
+            >
+              <el-icon :size="14"><Operation /></el-icon>
+              更多筛选
+              <span v-if="moreFilterCount" class="badge">{{ moreFilterCount }}</span>
+              <el-icon class="chev" :size="14"><ArrowDown /></el-icon>
+            </button>
+          </div>
+        </div>
 
+        <div v-show="filtersOpen" class="deck-extra">
+          <div class="seg" role="group" aria-label="视频段数">
+            <span class="seg-label">段数</span>
+            <button type="button" :class="{ 'is-on': minVideos === '' }" :aria-pressed="minVideos === ''" @click="pickMinVideos('')">不限</button>
+            <button type="button" :class="{ 'is-on': minVideos === '1' }" :aria-pressed="minVideos === '1'" title="至少 1 段视频" @click="pickMinVideos('1')">≥1</button>
+            <button type="button" :class="{ 'is-on': minVideos === '2' }" :aria-pressed="minVideos === '2'" title="至少 2 段视频" @click="pickMinVideos('2')">≥2</button>
+            <button type="button" :class="{ 'is-on': minVideos === '3' }" :aria-pressed="minVideos === '3'" title="至少 3 段视频" @click="pickMinVideos('3')">≥3</button>
+          </div>
+          <div class="seg" role="group" aria-label="我的内容">
+            <span class="seg-label">我的</span>
+            <button type="button" :class="{ 'is-on': userFilter === 'fav' }" :aria-pressed="userFilter === 'fav'" @click="pickUserFilter('fav')">★ 收藏<span class="cnt">{{ favIds.size }}</span></button>
+            <button type="button" :class="{ 'is-on': userFilter === 'seen' }" :aria-pressed="userFilter === 'seen'" @click="pickUserFilter('seen')">浏览记录<span class="cnt">{{ seenIds.size }}</span></button>
+            <button type="button" :class="{ 'is-on': userFilter === 'unseen' }" :aria-pressed="userFilter === 'unseen'" @click="pickUserFilter('unseen')">未看</button>
+          </div>
+          <div v-if="facets.tags.length" class="seg seg-tags" role="group" aria-label="标签">
+            <span class="seg-label">标签</span>
+            <button
+              v-for="t in hotTags"
+              :key="t.name"
+              type="button"
+              class="tag-chip"
+              :class="{ 'is-on': tagsSelected.includes(t.name) }"
+              :aria-pressed="tagsSelected.includes(t.name)"
+              @click="toggleTag(t.name)"
+            >#{{ t.name }}</button>
+            <button type="button" class="tag-chip dashed" @click="tagDrawer = true">搜索全部标签（{{ tagTotalDisplay }}）…</button>
+            <button v-if="tagsSelected.length" type="button" class="tag-chip dashed" @click="clearTags">清空已选 {{ tagsSelected.length }}</button>
+          </div>
+          <p class="deck-hint" title="后台正在逐条补真实日期；只有补到日期的条目才能被日期筛到">
+            已有日期 {{ fmtCount(facets.dated) }} / {{ fmtCount(facets.total) }} · 只有补到真实日期的条目才能被日期筛到
+          </p>
+        </div>
 
-        <!-- 手机：日期 / 收藏·浏览记录 / 视图 折叠在这里，点「筛选」展开 -->
-        <button type="button" class="mr-filter-toggle" @click="filtersOpen = !filtersOpen">
-          筛选{{ activeFilterCount ? ' · ' + activeFilterCount : '' }}{{ filtersOpen ? ' ▴' : ' ▾' }}
-        </button>
-
-        <div class="mr-more-filters" :class="{ on: filtersOpen }">
-        <div class="mr-dates mr-dates-all" role="group" aria-label="筛选">
-          <span class="mr-adv-inline">
-          <span class="mr-adv-label" title="内容类型">类型</span>
-          <button type="button" class="mr-chip" :class="{ on: videoType === '' }" @click="pickVideoType('')">全部</button>
-          <button type="button" class="mr-chip" :class="{ on: videoType === 'video' }" @click="pickVideoType('video')">视频</button>
-          <button type="button" class="mr-chip" :class="{ on: videoType === 'image' }" @click="pickVideoType('image')">图文</button>
-          <span class="mr-adv-label" title="视频数量">段数</span>
-          <button type="button" class="mr-chip" :class="{ on: minVideos === '' }" @click="pickMinVideos('')">不限</button>
-          <button type="button" class="mr-chip" :class="{ on: minVideos === '1' }" @click="pickMinVideos('1')" title="至少 1 段视频">≥1</button>
-          <button type="button" class="mr-chip" :class="{ on: minVideos === '2' }" @click="pickMinVideos('2')" title="至少 2 段视频">≥2</button>
-          <button type="button" class="mr-chip" :class="{ on: minVideos === '3' }" @click="pickMinVideos('3')" title="至少 3 段视频">≥3</button>
-          <span class="mr-adv-label" title="画面方向（只统计已判定方向的条目）">方向</span>
-          <button type="button" class="mr-chip" :class="{ on: orientation === '' }" @click="pickOrientation('')">全部</button>
-          <button type="button" class="mr-chip" :class="{ on: orientation === 'l' }" @click="pickOrientation('l')"
-                  :title="orientationHint">横屏{{ orientationCount('l') }}</button>
-          <button type="button" class="mr-chip" :class="{ on: orientation === 'p' }" @click="pickOrientation('p')"
-                  :title="orientationHint">竖屏{{ orientationCount('p') }}</button>
-                  </span>
-
-          <button type="button" class="mr-chip mr-chip-date" :class="{ on: !dateFrom && !dateTo }" @click="clearDate">
-            全部时间
-          </button>
-          <button type="button" class="mr-chip mr-chip-date" :class="{ on: dateMode === 'day' }" @click="setDateMode('day')">
-            按日
-          </button>
-          <button type="button" class="mr-chip mr-chip-date" :class="{ on: dateMode === 'month' }" @click="setDateMode('month')">
-            按月
-          </button>
-          <!-- 自建月历：每格显示当天条数，点一天就跳过去（Element 的日期控件不支持自定义每格内容） -->
-          <el-popover v-model:visible="calOpen" placement="bottom-start" :width="320" trigger="click" popper-class="mr-cal-popper">
-            <template #reference>
-              <button type="button" class="mr-chip mr-chip-date mr-cal-btn" :class="{ on: dateFrom || dateTo }">
-                {{ dateFrom ? (dateTo && dateTo !== dateFrom ? dateFrom + ' ~ ' + dateTo : dateFrom) : '选择日期' }}
-              </button>
-            </template>
-            <MrdsCalendar
-              v-model="calRange"
-              :counts="dayCounts"
-              :init-month="dateFrom ? dateFrom.slice(0, 7) : ''"
-              @pick="onCalendarPick"
-              @month="onCalendarMonth"
-            />
-            <p v-if="dayCountsError" class="mr-drawer-hint mr-err">
-              {{ dayCountsError }}
-              <button type="button" class="mr-chip mr-chip-sm" @click="loadDayCounts(calMonth)">重试</button>
-            </p>
-            <p v-else-if="dayCountsLoading" class="mr-drawer-hint">正在统计本月每天的数量…</p>
-            <div class="mr-cal-foot">
-              <label class="mr-cal-filter">
-                <input v-model="dateAsFilter" type="checkbox" @change="onDateFilterToggle" />
-                只看这段时间
-              </label>
-              <button type="button" class="mr-chip mr-chip-sm" @click="clearDate">清除</button>
-            </div>
-          </el-popover>
-          <span v-if="dateLabel" class="mr-date-label">{{ dateLabel }}</span>
-          <span class="mr-date-progress" title="后台正在逐条补真实日期；只有补到日期的条目才能被日期筛到">
-            已有日期 {{ facets.dated }} / {{ facets.total }}
+        <div v-if="activeChips.length" class="active-row">
+          <span v-for="c in activeChips" :key="c.key + ':' + (c.arg || '')" class="af-chip">
+            <b>{{ c.label }}</b> {{ c.text }}
+            <button type="button" :aria-label="'移除筛选 ' + c.label" @click="clearChip(c)">×</button>
           </span>
-          <button type="button" class="mr-chip mr-chip-date" :class="{ on: userFilter === 'fav' }" @click="pickUserFilter('fav')">
-            ★ 收藏（{{ favIds.size }}）
-          </button>
-          <button type="button" class="mr-chip mr-chip-date" :class="{ on: userFilter === 'seen' }" @click="pickUserFilter('seen')">
-            浏览记录（{{ seenIds.size }}）
-          </button>
-          <button type="button" class="mr-chip mr-chip-date" :class="{ on: userFilter === 'unseen' }" @click="pickUserFilter('unseen')">
-            未看
-          </button>
-        </div>
-
-        <!-- 标签也是"筛选条件"，和日期/收藏放在同一层 -->
-        <div v-if="facets.tags.length" class="mr-tags-mobile">
-          <button type="button" class="mr-chip mr-chip-sm" @click="tagDrawer = true">
-            标签{{ tagsSelected.length ? '（已选 ' + tagsSelected.length + '）' : '（' + tagTotalDisplay + '）' }}
-          </button>
-          <button v-if="tagsSelected.length" type="button" class="mr-chip mr-chip-sm mr-chip-clear" @click="clearTags">
-            清空已选
-          </button>
-        </div>
+          <button type="button" class="af-clear" @click="clearAllFilters">清除全部</button>
         </div>
       </div>
 
       <div v-if="facetsError" class="mr-resume">
         <span class="mr-resume-text mr-err">{{ facetsError }}</span>
         <button type="button" class="mr-chip mr-chip-date" @click="loadFacets">重试</button>
-      </div>
-
-      <div v-if="facets.tags.length" class="mr-tags">
-        <button
-          v-for="t in hotTags"
-          :key="t.name"
-          type="button"
-          class="mr-chip mr-chip-sm"
-          :class="{ on: tagsSelected.includes(t.name) }"
-          @click="toggleTag(t.name)"
-        >
-          #{{ t.name }}
-        </button>
-        <button type="button" class="mr-chip mr-chip-sm mr-chip-more" @click="tagDrawer = true">
-          搜索全部标签（{{ tagTotalDisplay }}）…
-        </button>
-        <button
-          v-if="tagsSelected.length"
-          type="button"
-          class="mr-chip mr-chip-sm mr-chip-clear"
-          @click="clearTags"
-        >
-          清空已选 {{ tagsSelected.length }}
-        </button>
       </div>
 
       <!-- 上次浏览位置：刷新/隔天回来时一键回到那条，不用往下翻几百条 -->
@@ -2486,7 +2580,6 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissLastSeen">×</button>
       </div>
 
-      <!-- 精选带：源站首页那批编辑精选（和分类 feed 不重叠），横向滑，可折叠 -->
       <!-- 日期跳转提示：让用户知道现在不在最新位置，并给一键返回 -->
       <div v-if="dateJumped" class="mr-resume mr-datejump">
         <span class="mr-resume-text">已跳到 {{ dateJumped }}{{ dateTo && dateTo !== dateJumped ? ' 起（区间到 ' + dateTo + '）' : '' }}{{ dateAsFilter ? ' · 只看这段时间' : '' }}</span>
@@ -2519,33 +2612,34 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date" :disabled="loading" @click="backToLatest">回到最新</button>
       </div>
 
-      <section v-if="featured.length && !hasActiveFilter" class="mr-featured" :class="{ collapsed: !featuredOpen }">
-        <header class="mr-featured-head">
-          <h2>精选</h2>
-          <span class="mr-featured-sub">
-            源站首页编辑推荐 · 共 {{ featured.length }} 条{{ featuredOpen ? '' : '（显示前 ' + FEATURED_COLLAPSED + ' 条）' }}
-          </span>
+      <!-- 编辑精选：源站首页那批编辑精选（和分类 feed 不重叠），横向滑，可展开 -->
+      <section v-if="featured.length && !hasActiveFilter" class="mr-featured">
+        <header class="band-head">
+          <div class="band-title">
+            <el-icon :size="16" class="band-ico"><MagicStick /></el-icon>
+            <h2>编辑精选</h2>
+          </div>
           <button
             v-if="featured.length > FEATURED_COLLAPSED"
             type="button"
-            class="mr-featured-toggle"
+            class="link-btn"
             @click="featuredOpen = !featuredOpen"
           >
             {{ featuredOpen ? '收起' : '查看全部 ' + featured.length + ' 条' }}
           </button>
         </header>
-        <div class="mr-featured-strip">
+        <div class="feat-strip">
           <article
             v-for="row in visibleFeatured"
             :key="row.id"
-            class="mr-fcard"
+            class="fcard"
             @click="openDetail(row)"
           >
-            <div class="mr-fcover">
+            <div class="fcover">
               <img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="coverFail(row)" />
-              <span v-else class="mr-cover-ph">{{ row.category || '视频' }}</span>
+              <span v-else class="cover-ph">{{ row.category || '视频' }}</span>
             </div>
-            <h3 class="mr-ftitle" :title="row.title">{{ row.title }}</h3>
+            <h3 class="ftitle" :title="row.title">{{ row.title }}</h3>
           </article>
         </div>
       </section>
@@ -2553,19 +2647,18 @@ watch(calOpen, (open) => {
       <!-- 置顶块：在「全部」下展示。我们的"全部"对应源站的每日大赛分类页，
            那 3 条置顶本来就是这个分类页顶部的固定内容 -->
       <section v-if="!hasActiveFilter && pinned.length" class="mr-pinned">
-        <header class="mr-featured-head">
-          <h2>置顶推荐</h2>
-          <span class="mr-featured-sub">源站每日大赛页顶部固定 {{ pinned.length }} 条，与更新时间无关</span>
+        <header class="band-head">
+          <div class="band-title"><h2>置顶推荐</h2></div>
         </header>
-        <div class="mr-pinned-grid">
-          <article v-for="row in pinned" :key="row.id" class="mr-pcard" @click="openDetail(row, $event)">
-            <div class="mr-pcover">
+        <div class="pinned-grid">
+          <article v-for="row in pinned" :key="row.id" class="pcard" @click="openDetail(row, $event)">
+            <div class="pcover">
               <img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="coverFail(row)" />
-              <span v-else class="mr-cover-ph">{{ row.category || '视频' }}</span>
-              <span class="mr-pin">置顶</span>
+              <span v-else class="cover-ph">{{ row.category || '视频' }}</span>
+              <span class="pin">置顶</span>
             </div>
-            <h3 class="mr-ptitle" :title="row.title">{{ row.title }}</h3>
-            <p class="mr-pmeta">{{ cardDate(row) }}</p>
+            <h3 class="ptitle" :title="row.title">{{ row.title }}</h3>
+            <p class="pmeta">{{ cardDate(row) }}</p>
           </article>
         </div>
       </section>
@@ -2632,78 +2725,131 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date" @click="retryList">重试</button>
         <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="listError = ''">×</button>
       </div>
-      <!-- 只有"一条都没有"时才用整页占位；已经有内容时加载更多/更新，
-           绝不能把列表卸载掉：文档会瞬间塌陷，滚动位置被浏览器钳到顶部 -->
-      <p v-if="loading && !rows.length" class="mr-state">加载中…</p>
-      <p v-else-if="!rows.length && !listError" class="mr-state">
-        {{ emptyHint }}
-      </p>
-      <p v-else-if="!rows.length" class="mr-state">加载失败，请重试</p>
-      <p v-else-if="!visibleRows.length" class="mr-state">这一页都看过了，继续「加载更多」吧</p>
 
-      <!-- 网格 / 海报 -->
-      <div v-else-if="view === 'grid' || view === 'poster' || view === 'big'" class="mr-grid" :class="'mr-grid-' + view">
-        <article
-          v-for="row in visibleRows"
-          :key="row.id"
-          class="mr-card"
-          :class="'mr-card-' + view"
-          :data-post-id="row.id"
-          @click="openDetail(row, $event)"
-        >
-          <div class="mr-cover">
-            <img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="coverFail(row)" />
-            <span v-else class="mr-cover-ph">{{ row.category || '视频' }}</span>
-            <span v-if="!Number(row.hasDetail)" class="mr-todo">待抓</span>
+      <section class="list-sec">
+        <header class="band-head list-head">
+          <div class="band-title"><h2>最新内容</h2></div>
+          <div class="views" role="tablist" aria-label="视图">
+            <button
+              v-for="v in VIEWS"
+              :key="v.value"
+              type="button"
+              role="tab"
+              :aria-selected="view === v.value"
+              :class="{ 'is-on': view === v.value }"
+              :title="v.title"
+              @click="setView(v.value)"
+            >{{ v.label }}</button>
+          </div>
+        </header>
+
+        <!-- 只有"一条都没有"时才用整页占位；已经有内容时加载更多/更新，
+             绝不能把列表卸载掉：文档会瞬间塌陷，滚动位置被浏览器钳到顶部 -->
+        <p v-if="loading && !rows.length" class="mr-state">加载中…</p>
+        <div v-else-if="!rows.length && !listError" class="empty">
+          <b>{{ emptyTitle }}</b>
+          <p>{{ emptyHint }}</p>
+        </div>
+        <p v-else-if="!rows.length" class="mr-state">加载失败，请重试</p>
+        <p v-else-if="!visibleRows.length" class="mr-state">这一页都看过了，继续「加载更多」吧</p>
+
+        <!-- 网格 / 海报 / 大卡 -->
+        <div v-else-if="view === 'grid' || view === 'poster' || view === 'big'" class="grid" :class="'view-' + view">
+          <article
+            v-for="row in visibleRows"
+            :key="row.id"
+            class="card"
+            :data-post-id="row.id"
+            @click="openDetail(row, $event)"
+          >
+            <div class="mr-cover cover">
+              <img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="coverFail(row)" />
+              <span v-else class="cover-ph">{{ row.category || '视频' }}</span>
+              <span v-if="!Number(row.hasDetail)" class="todo">待抓</span>
+              <button
+                type="button"
+                class="fav"
+                :class="{ 'is-on': favIds.has(Number(row.id)) }"
+                :title="favIds.has(Number(row.id)) ? '取消收藏' : '收藏'"
+                :aria-label="favIds.has(Number(row.id)) ? '取消收藏' : '收藏'"
+                :aria-pressed="favIds.has(Number(row.id))"
+                @click="toggleCardFav(row, $event)"
+              >
+                <el-icon :size="15"><component :is="favIds.has(Number(row.id)) ? StarFilled : Star" /></el-icon>
+              </button>
+              <span v-if="seenIds.has(Number(row.id))" class="seen-tag">看过</span>
+              <span v-if="row.hasVideo" class="play-dot" aria-hidden="true">
+                <svg viewBox="0 0 12 12"><path d="M3 1.5l7 4.5-7 4.5z" /></svg>
+              </span>
+            </div>
+            <div class="body">
+              <h3 class="mr-title title" :title="row.title">{{ row.title }}</h3>
+              <div v-if="(row.tags || []).length" class="tags">
+                <span v-for="t in (row.tags || []).slice(0, 3)" :key="t">#{{ t }}</span>
+              </div>
+              <div class="meta"><span>{{ cardDate(row) }}</span><span v-if="row.category">{{ row.category }}</span></div>
+            </div>
+          </article>
+        </div>
+
+        <!-- 列表 -->
+        <div v-else-if="view === 'list'" class="rows">
+          <article v-for="row in visibleRows" :key="row.id" class="row" :data-post-id="row.id" @click="openDetail(row, $event)">
+            <div class="row-cover">
+              <img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="coverFail(row)" />
+              <span v-else>{{ row.category || '视频' }}</span>
+            </div>
+            <div class="row-main">
+              <h3 class="mr-title row-title" :title="row.title">{{ row.title }}</h3>
+              <div v-if="(row.tags || []).length" class="row-tags"><span v-for="t in (row.tags || [])" :key="t">#{{ t }}</span></div>
+            </div>
+            <div class="row-side">
+              <span v-if="seenIds.has(Number(row.id))" class="seen-tag">看过</span>
+              <span>{{ cardDate(row) }}</span>
+              <button
+                type="button"
+                class="fav"
+                :class="{ 'is-on': favIds.has(Number(row.id)) }"
+                :title="favIds.has(Number(row.id)) ? '取消收藏' : '收藏'"
+                :aria-label="favIds.has(Number(row.id)) ? '取消收藏' : '收藏'"
+                :aria-pressed="favIds.has(Number(row.id))"
+                @click="toggleCardFav(row, $event)"
+              >
+                <el-icon :size="15"><component :is="favIds.has(Number(row.id)) ? StarFilled : Star" /></el-icon>
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <!-- 紧凑 -->
+        <div v-else class="compact">
+          <article v-for="(row, i) in visibleRows" :key="row.id" class="crow" :data-post-id="row.id" @click="openDetail(row, $event)">
+            <span class="crow-idx">{{ i + 1 }}</span>
+            <span class="mr-title crow-title" :title="row.title">{{ row.title }}</span>
+            <span class="crow-tags">{{ (row.tags || []).slice(0, 2).map((t) => '#' + t).join(' ') }}</span>
+            <span class="crow-date">{{ cardDate(row) }}</span>
             <button
               type="button"
-              class="mr-fav"
-              :class="{ on: favIds.has(Number(row.id)) }"
+              class="fav"
+              :class="{ 'is-on': favIds.has(Number(row.id)) }"
               :title="favIds.has(Number(row.id)) ? '取消收藏' : '收藏'"
+              :aria-label="favIds.has(Number(row.id)) ? '取消收藏' : '收藏'"
+              :aria-pressed="favIds.has(Number(row.id))"
               @click="toggleCardFav(row, $event)"
             >
-              {{ favIds.has(Number(row.id)) ? '★' : '☆' }}
+              <el-icon :size="15"><component :is="favIds.has(Number(row.id)) ? StarFilled : Star" /></el-icon>
             </button>
-            <span v-if="seenIds.has(Number(row.id))" class="mr-seen">看过</span>
-            <span class="mr-play">▶</span>
-          </div>
-          <div class="mr-body">
-            <h3 class="mr-title" :title="row.title">{{ row.title }}</h3>
-            <div class="mr-tagline">
-              <span v-for="t in (row.tags || []).slice(0, 3)" :key="t" class="mr-tag">#{{ t }}</span>
-            </div>
-            <div class="mr-meta"><span>{{ cardDate(row) }}</span><span v-if="row.category">{{ row.category }}</span></div>
-          </div>
-        </article>
-      </div>
+          </article>
+        </div>
 
-      <!-- 列表 -->
-      <div v-else-if="view === 'list'" class="mr-list">
-        <article v-for="row in visibleRows" :key="row.id" class="mr-row" :data-post-id="row.id" @click="openDetail(row, $event)">
-          <div class="mr-row-cover"><img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="coverFail(row)" /><span v-else>{{ row.category || '视频' }}</span></div>
-          <div class="mr-row-main">
-            <h3 class="mr-title">{{ row.title }}</h3>
-            <div class="mr-tagline"><span v-for="t in (row.tags || [])" :key="t" class="mr-tag">#{{ t }}</span></div>
-          </div>
-          <div class="mr-row-side">{{ cardDate(row) }}</div>
-        </article>
-      </div>
-
-      <!-- 紧凑 -->
-      <div v-else class="mr-compact">
-        <article v-for="row in visibleRows" :key="row.id" class="mr-crow" :data-post-id="row.id" @click="openDetail(row, $event)">
-          <span class="mr-title">{{ row.title }}</span>
-          <span class="mr-tagline"><span v-for="t in (row.tags || []).slice(0, 2)" :key="t" class="mr-tag">#{{ t }}</span></span>
-        </article>
-      </div>
-
-      <!-- 触底会自动加载；按钮保留，作为自动加载失效时的兜底与"还有多少"的提示 -->
-      <div class="mr-more">
-        <button v-if="canShowMore" type="button" class="mr-btn" :disabled="loadingMore" @click="loadMore">
-          {{ loadingMore ? '正在加载更多…' : '加载更多（已加载 ' + rows.length + ' / 共 ' + total + ' 条）' }}
-        </button>
-        <span v-else-if="rows.length" class="mr-done">已全部加载（{{ total }} 条）</span>
-      </div>
+        <!-- 触底会自动加载；按钮保留，作为自动加载失效时的兜底与"还有多少"的提示 -->
+        <div v-if="visibleRows.length" class="load-more">
+          <button v-if="canShowMore" type="button" class="btn-more" :disabled="loadingMore" @click="loadMore">
+            {{ loadingMore ? '正在加载更多…' : '加载更多（已加载 ' + rows.length + ' / 共 ' + total + ' 条）' }}
+          </button>
+          <span v-else class="mr-done">已全部加载（{{ total }} 条）</span>
+        </div>
+      </section>
     </div>
 
     <!-- 下载记录：右下角的浮窗，能看进度与结果 -->
@@ -3358,5 +3504,195 @@ watch(calOpen, (open) => {
   .mr-skel-wrap { inset: 56px 0 0 0; padding: 12px; }
   .mr-skel-grid { grid-template-columns: 1fr; gap: 12px; }
   .mr-skel-line { width: 140px; margin-bottom: 10px; }
+}
+/* ===== 改版 v2（2026-12-29）：与 doc/design-preview/mrds-redesign.html 同款 —— 页头/控制台/编辑精选/列表头/卡片/空态 ===== */
+.mrds-tl :deep(.tl-head) { margin-bottom: 0; }
+.mrds-tl :deep(.tl-title-row) { gap: 10px 12px; }
+.mrds-tl :deep(.tl-title) { font-size: 30px; line-height: 1.25; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
+.mrds-tl :deep(.tl-head-actions) { align-items: center; }
+.head-stat { font-size: 12.5px; color: var(--qt-text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.head-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.search-box { display: flex; align-items: center; gap: 8px; height: 38px; width: 320px; max-width: 100%; padding: 0 10px 0 12px; background: var(--qt-bg-card); border: 1px solid var(--qt-border-strong); border-radius: var(--qt-radius-md); transition: border-color .16s ease, box-shadow .16s ease; cursor: text; }
+.search-box:focus-within { border-color: var(--qt-primary); box-shadow: 0 0 0 3px var(--qt-focus); }
+.search-box :deep(.el-icon) { color: var(--qt-text-tertiary); }
+.search-box input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--qt-text-primary); font: inherit; font-size: 13.5px; }
+.search-box input::placeholder { color: var(--qt-text-tertiary); }
+.search-box input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.search-box kbd { flex: none; font-family: var(--qt-font-sans); font-size: 11px; line-height: 1; color: var(--qt-text-tertiary); padding: 4px 7px; border: 1px solid var(--qt-border-strong); border-radius: 6px; background: var(--qt-bg-subtle); }
+.mr-curation { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: var(--qt-radius-md); border: 1px solid transparent; background: var(--qt-primary); color: var(--qt-on-primary); font-size: 13px; font-weight: 600; white-space: nowrap; text-decoration: none; line-height: 1; transition: background-color .16s ease; }
+.mr-curation:hover { background: var(--qt-primary-hover); color: var(--qt-on-primary); }
+
+/* 控制台 */
+.deck { position: sticky; top: 12px; z-index: 15; margin-top: 16px; padding: 10px 12px; background: var(--qt-bg-card); border: 1px solid var(--qt-border); border-radius: var(--qt-radius-lg); box-shadow: var(--qt-shadow-card); }
+.cat-rail { display: flex; gap: 6px; overflow-x: auto; padding: 2px 30px 8px 2px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.cat-rail::-webkit-scrollbar { display: none; }
+.cat { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--qt-radius-pill); border: 1px solid transparent; background: transparent; color: var(--qt-text-secondary); font-size: 12.5px; white-space: nowrap; transition: background-color .16s ease, color .16s ease; }
+.cat:hover { background: var(--qt-bg-subtle); color: var(--qt-text-primary); }
+.cat .cnt { font-size: 11px; color: var(--qt-text-tertiary); font-variant-numeric: tabular-nums; }
+.cat.is-on { background: var(--qt-text-primary); color: var(--qt-bg-page); font-weight: 600; }
+.cat.is-on .cnt { color: var(--qt-bg-page); opacity: .62; }
+.deck-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; padding-top: 10px; border-top: 1px solid var(--qt-border); }
+.seg { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.seg-label { font-size: 12px; color: var(--qt-text-tertiary); white-space: nowrap; margin-right: 4px; }
+.seg button { height: 28px; padding: 0 10px; border-radius: var(--qt-radius-sm); border: 1px solid transparent; background: transparent; color: var(--qt-text-secondary); font-size: 12.5px; white-space: nowrap; transition: background-color .16s ease, color .16s ease; }
+.seg button:hover { color: var(--qt-text-primary); background: var(--qt-bg-subtle); }
+.seg button.is-on { background: var(--qt-bg-subtle); color: var(--qt-text-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--qt-border-strong); }
+.seg button .cnt { font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; margin-left: 3px; font-weight: 400; }
+.deck-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.more-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: var(--qt-radius-md); border: 1px solid var(--qt-border); background: var(--qt-bg-subtle); color: var(--qt-text-secondary); font-size: 12.5px; white-space: nowrap; transition: border-color .16s ease, color .16s ease, background-color .16s ease; }
+.more-btn:hover { color: var(--qt-text-primary); border-color: var(--qt-border-strong); }
+.more-btn[aria-expanded="true"] { color: var(--qt-text-primary); border-color: var(--qt-border-strong); background: var(--qt-bg-subtle); }
+.more-btn .chev { transition: transform .16s ease; }
+.more-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.badge { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--qt-primary); color: var(--qt-on-primary); font-size: 10.5px; font-weight: 700; line-height: 1; }
+.deck-extra { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--qt-border); display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.deck-hint { flex: 1 1 100%; margin: 0; font-size: 11.5px; color: var(--qt-text-tertiary); }
+.seg .tag-chip { height: 26px; padding: 0 10px; border-radius: var(--qt-radius-pill); border: 1px solid var(--qt-border); background: transparent; color: var(--qt-text-secondary); font-size: 11.5px; white-space: nowrap; transition: border-color .16s ease, color .16s ease, background-color .16s ease; }
+.seg .tag-chip:hover { color: var(--qt-text-primary); border-color: var(--qt-border-strong); }
+.seg .tag-chip.is-on { border-color: transparent; background: var(--qt-primary-soft); color: var(--qt-primary); font-weight: 600; box-shadow: none; }
+.seg .tag-chip.dashed { border-style: dashed; color: var(--qt-text-tertiary); }
+.seg-tags { flex: 1 1 100%; flex-wrap: wrap; row-gap: 6px; }
+.active-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--qt-border); }
+.af-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; border-radius: var(--qt-radius-pill); background: var(--qt-primary-soft); color: var(--qt-primary); font-size: 12px; white-space: nowrap; }
+.af-chip b { font-weight: 600; }
+.af-chip button { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: transparent; border-radius: 50%; color: var(--qt-primary); font-size: 13px; line-height: 1; }
+.af-chip button:hover { background: var(--qt-focus); }
+.af-clear { margin-left: 4px; padding: 2px 6px; border: 0; background: transparent; font-size: 12px; color: var(--qt-text-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.af-clear:hover { color: var(--qt-text-primary); }
+
+/* 精选带 / 置顶带 */
+.mr-featured { margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.mr-pinned { margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.band-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.band-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.band-title h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.band-ico { color: var(--qt-primary); }
+.list-head .band-title h2 { font-size: 20px; }
+.link-btn { flex: none; border: 0; background: transparent; font-size: 12.5px; color: var(--qt-primary); padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
+.link-btn:hover { background: var(--qt-primary-soft); }
+.feat-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; scrollbar-color: var(--qt-border-strong) transparent; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); }
+.fcard { flex: 0 0 132px; cursor: pointer; }
+.fcover { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: var(--qt-radius-md); overflow: hidden; background: var(--qt-bg-subtle); }
+.fcover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s ease; }
+.fcard:hover .fcover img { transform: scale(1.04); }
+.ftitle { margin: 7px 0 0; font-size: 12.5px; font-weight: 500; line-height: 1.5; color: var(--qt-text-primary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color .16s ease; }
+.fcard:hover .ftitle { color: var(--qt-primary); }
+.cover-ph { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11.5px; color: var(--qt-text-tertiary); }
+.pinned-grid { display: flex; gap: 12px; overflow-x: auto; padding: 2px 2px 8px; }
+.pcard { flex: 0 0 200px; max-width: 200px; cursor: pointer; }
+.pcover { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--qt-radius-md); overflow: hidden; background: var(--qt-bg-subtle); }
+.pcover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.pin { position: absolute; left: 8px; top: 8px; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 6px; background: rgba(10, 13, 18, .62); color: #ffd479; font-size: 10.5px; line-height: 1; }
+.ptitle { margin: 7px 0 0; font-size: 12.5px; font-weight: 600; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pmeta { margin: 4px 0 0; font-size: 11.5px; color: var(--qt-text-tertiary); }
+
+/* 列表区 + 视图切换 */
+.list-sec { margin-top: 22px; }
+.list-head { margin-bottom: 12px; }
+.views { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--qt-radius-pill); background: var(--qt-bg-subtle); border: 1px solid var(--qt-border); }
+.views button { height: 26px; padding: 0 12px; border: 0; background: transparent; border-radius: var(--qt-radius-pill); color: var(--qt-text-secondary); font-size: 12.5px; white-space: nowrap; transition: background-color .16s ease, color .16s ease; }
+.views button:hover { color: var(--qt-text-primary); }
+.views button.is-on { background: var(--qt-bg-elevated); color: var(--qt-text-primary); font-weight: 600; box-shadow: var(--qt-shadow-card); }
+
+/* 卡片（网格 / 海报 / 大卡共用） */
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.grid.view-poster { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.grid.view-big { grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 18px; }
+.card { position: relative; display: flex; flex-direction: column; background: var(--qt-bg-card); border: 1px solid var(--qt-border); border-radius: var(--qt-radius-lg); overflow: hidden; cursor: pointer; transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .18s ease, background-color .18s ease, box-shadow .18s ease; }
+.card:hover { transform: translateY(-2px); border-color: var(--qt-border-strong); background: var(--qt-bg-card-hover); box-shadow: var(--qt-shadow-card-hover); }
+.cover { position: relative; width: 100%; aspect-ratio: 16 / 10; background: var(--qt-bg-subtle); overflow: hidden; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s ease; }
+.cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0, 0, 0, .42), rgba(0, 0, 0, 0) 44%); pointer-events: none; }
+.card:hover .cover img { transform: scale(1.03); }
+.view-poster .cover { aspect-ratio: 2 / 3; }
+.view-big .cover { aspect-ratio: 16 / 9; }
+.fav { position: absolute; top: 8px; right: 8px; z-index: 2; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(10, 13, 18, .55); color: #e6ebf2; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: transform .16s ease, color .16s ease, background-color .16s ease; }
+.fav:hover { transform: scale(1.06); background: rgba(10, 13, 18, .78); }
+.fav.is-on { color: var(--qt-star); }
+.fav.is-on :deep(.el-icon) { color: var(--qt-star); }
+.seen-tag { position: absolute; top: 8px; left: 8px; z-index: 2; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 6px; background: rgba(10, 13, 18, .6); color: #dfe6ef; font-size: 10.5px; line-height: 1; }
+.todo { position: absolute; left: 8px; top: 8px; z-index: 2; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 6px; background: rgba(10, 13, 18, .62); color: #ffd479; font-size: 10.5px; line-height: 1; }
+.play-dot { position: absolute; right: 8px; bottom: 8px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(10, 13, 18, .58); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: background-color .16s ease, color .16s ease; }
+.card:hover .play-dot { background: var(--qt-primary); color: var(--qt-on-primary); }
+.play-dot svg { width: 12px; height: 12px; margin-left: 1px; fill: currentColor; stroke: none; }
+.body { display: flex; flex-direction: column; flex: 1 1 auto; padding: 11px 13px 12px; }
+.title { font-size: 13.5px; font-weight: 600; line-height: 1.55; color: var(--qt-text-primary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 3.1em; transition: color .16s ease; }
+.card:hover .title { color: var(--qt-primary); }
+.tags { display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 6px; overflow: hidden; white-space: nowrap; font-size: 11.5px; color: var(--qt-text-tertiary); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
+.tags span { flex: none; }
+.meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--qt-text-tertiary); font-variant-numeric: tabular-nums; }
+.meta span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view-poster .body { padding: 9px 11px 11px; }
+.view-poster .title { font-size: 12.5px; }
+.view-big .body { padding: 13px 16px 15px; }
+.view-big .title { font-size: 17px; line-height: 1.5; min-height: 0; }
+.view-big .tags { font-size: 12px; margin-top: 8px; }
+.view-big .meta { font-size: 12px; margin-top: 10px; }
+
+/* 列表视图 */
+.rows { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 14px; padding: 9px 12px 9px 9px; background: var(--qt-bg-card); border: 1px solid var(--qt-border); border-radius: var(--qt-radius-md); cursor: pointer; transition: border-color .16s ease, background-color .16s ease, transform .16s ease; }
+.row:hover { border-color: var(--qt-border-strong); background: var(--qt-bg-card-hover); transform: translateX(2px); }
+.row-cover { position: relative; flex: 0 0 112px; width: 112px; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: var(--qt-bg-subtle); display: grid; place-items: center; color: var(--qt-text-tertiary); font-size: 11px; }
+.row-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.row-main { flex: 1 1 auto; min-width: 0; }
+.row-title { font-size: 14px; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .16s ease; }
+.row:hover .row-title { color: var(--qt-primary); }
+.row-tags { display: flex; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--qt-text-tertiary); white-space: nowrap; overflow: hidden; }
+.row-side { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--qt-text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .fav { position: static; width: 28px; height: 28px; flex: none; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--qt-text-tertiary); }
+.row .fav:hover { background: var(--qt-bg-subtle); color: var(--qt-text-primary); transform: none; }
+.row .seen-tag { position: static; flex: none; }
+
+/* 紧凑视图 */
+.compact { background: var(--qt-bg-card); border: 1px solid var(--qt-border); border-radius: var(--qt-radius-lg); overflow: hidden; }
+.crow { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px; border-bottom: 1px solid var(--qt-border); cursor: pointer; transition: background-color .14s ease; }
+.crow:last-child { border-bottom: 0; }
+.crow:hover { background: var(--qt-bg-hover); }
+.crow-idx { flex: 0 0 26px; font-size: 11px; color: var(--qt-text-tertiary); font-variant-numeric: tabular-nums; }
+.crow-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .16s ease; }
+.crow:hover .crow-title { color: var(--qt-primary); }
+.crow-tags { flex: 0 1 32%; min-width: 0; font-size: 11.5px; color: var(--qt-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crow-date { flex: none; font-size: 11.5px; color: var(--qt-text-tertiary); font-variant-numeric: tabular-nums; }
+.crow .fav { position: static; width: 26px; height: 26px; flex: none; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--qt-text-tertiary); }
+.crow .fav:hover { background: var(--qt-bg-subtle); color: var(--qt-text-primary); transform: none; }
+
+/* 空状态 / 加载更多 / 提示条（令牌化覆盖旧样式） */
+.empty { padding: 40px 20px; text-align: center; border: 1px dashed var(--qt-border-strong); border-radius: var(--qt-radius-lg); }
+.empty b { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; color: var(--qt-text-primary); }
+.empty p { margin: 0; font-size: 12.5px; color: var(--qt-text-secondary); }
+.load-more { display: flex; justify-content: center; margin-top: 20px; }
+.btn-more { height: 38px; padding: 0 20px; border-radius: var(--qt-radius-pill); border: 1px solid var(--qt-border); background: var(--qt-bg-card); color: var(--qt-text-secondary); font-size: 12.5px; transition: border-color .16s ease, color .16s ease; }
+.btn-more:hover { border-color: var(--qt-border-strong); color: var(--qt-text-primary); }
+.btn-more:disabled { opacity: .6; cursor: default; }
+.mr-state { padding: 24px 0; color: var(--qt-text-secondary); font-size: 13px; }
+.mr-done { font-size: 12.5px; color: var(--qt-text-tertiary); }
+.mr-resume, .mr-newer { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border: 1px dashed var(--qt-border-strong); border-radius: var(--qt-radius-md); background: var(--qt-bg-subtle); }
+.mr-resume-text, .mr-newer-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--qt-text-secondary); }
+.mr-btn { padding: 7px 16px; border-radius: var(--qt-radius-md); border: 1px solid var(--qt-border); background: var(--qt-bg-card); color: var(--qt-text-secondary); font-size: 13px; cursor: pointer; text-decoration: none; }
+.mr-btn:hover { border-color: var(--qt-border-strong); color: var(--qt-text-primary); }
+.card.mr-hit, .row.mr-hit, .crow.mr-hit { outline: 2px solid var(--qt-primary); outline-offset: 2px; }
+
+@media (max-width: 1120px) {
+  .head-tools { flex: 1 1 100%; }
+  .search-box { flex: 1 1 240px; width: auto; }
+  .grid.view-big { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+}
+@media (max-width: 720px) {
+  .mrds-tl :deep(.tl-title) { font-size: 26px; }
+  .mr-curation { padding: 0 11px; }
+  .deck { position: static; }
+  .deck-row { gap: 6px 12px; }
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg::-webkit-scrollbar { display: none; }
+  .deck-right { margin-left: 0; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid.view-poster { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .grid.view-big { grid-template-columns: 1fr; }
+  .views { max-width: 100%; overflow-x: auto; }
+  .fcard { flex-basis: 108px; }
+  .crow-tags { display: none; }
+  .row-cover { flex-basis: 88px; width: 88px; }
+  .row-side .seen-tag { display: none; }
 }
 </style>

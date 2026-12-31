@@ -1,126 +1,208 @@
 /**
- * variables.scss —— 主题变量
+ * variables.scss —— 主题变量（v2 · 近乎单色，见 QTools-C/DESIGN.md）
  * 用途：页面样式只允许使用这些 CSS 变量，禁止硬编码颜色。
  * 亮色定义在 :root，暗色覆盖在 html.dark（Element Plus 官方暗色方案）。
  * 尺寸类令牌（圆角 / 间距 / 阴影 / 布局）与亮暗无关的，只定义在 :root，由 html.dark 继承。
  */
 
 :root {
-/* 全站字体（与参考站 30aitool 同一首选字体）：MiSans 由 index.html 以分包 webfont 引入，  
-      走不到时按后备栈回落到系统字体；组件里不要再各自写 font-family，一律继承 body。 */  
-   --qt-font-sans: "MiSans", MiSans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,  
-     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+  /* 全站字体：MiSans 由 index.html 引入（400 走 CDN 分包；600 走 public/misans-semibold-600.css，
+     把 CDN 的 "MiSans Semibold" 字族改挂到 "MiSans" 的 600 档，否则 600 全是合成假粗）。
+     组件里不要再各自写 font-family，一律继承 body。 */
+  --qt-font-sans: "MiSans", MiSans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
 
   /* 品牌展示字体：得意黑（Smiley Sans）子集，只供首页 hero 标题用，见 styles/fonts.scss。
      子集只含「青兔工具箱」5 个字，子集外字符逐个回退到 --qt-font-sans。 */
-  --qt-font-display: "SmileySans", var(--qt-font-sans);  
-   
+  --qt-font-display: "SmileySans", var(--qt-font-sans);
+
   /* ---------- 颜色（原有 9 个，勿删） ---------- */
-  --qt-bg-page: #f5f7fa;
+  --qt-bg-page: #f6f6f6;
   --qt-bg-card: #ffffff;
-  --qt-bg-hover: #f2f6fc;
-  --qt-text-primary: #303133;
-  --qt-text-secondary: #909399;
-  --qt-border: #e4e7ed;
-  --qt-primary: #409eff;
+  --qt-bg-hover: #f2f2f2;
+  --qt-text-primary: #111111;
+  --qt-text-secondary: #555555;
+  --qt-border: #e4e4e4;
+  --qt-primary: #111111;
   --qt-shadow: rgba(0, 0, 0, 0.08);
-  --qt-danger: #f56c6c;
+  --qt-danger: #c53d38;
 
-  /* ---------- 颜色（新增） ---------- */
-  /* 比 --qt-bg-card 再高一层的底色：浮层、抽屉、下拉面板、侧栏手柄 */
+  /* ---------- 颜色（v2 新增） ---------- */
+  /* 弱底：输入区、标签底、hover 轻底 */
+  --qt-bg-subtle: #efefef;
+  /* 浮层底色：抽屉、下拉面板、侧栏选中态 */
   --qt-bg-elevated: #ffffff;
-  /* 强描边色：需要更明显分隔的边框（输入框、卡片 hover 边） */
-  --qt-border-strong: #dcdfe6;
-  /* 三级文字色：弱化说明文字、占位符、分组标题 */
-  --qt-text-tertiary: #b1b3b8;
-  /* 主色 hover 态：实心按钮、链接悬停时的加深/提亮 */
-  --qt-primary-hover: #66b1ff;
-  /* 实心按钮文字色：配合深一档主色底色使用，对比度 ≥4.5:1 */
+  /* 卡片 hover 底色 */
+  --qt-bg-card-hover: #ffffff;
+  /* 强描边：输入框边、hover 边、焦点环外框 */
+  --qt-border-strong: #cccccc;
+  /* 三级文字：弱化说明、占位符、计数 */
+  --qt-text-tertiary: #6e6e6e;
+  /* 主色 hover */
+  --qt-primary-hover: #000000;
+  /* 主色浅底：品牌贴片、图标贴片、选中软底 */
+  --qt-primary-soft: #ededed;
+  /* 实心主色上的文字色 */
   --qt-on-primary: #ffffff;
-  /* ---------- 状态色（P5.77：后端不可用提示条 / 离线占位页 / 工具徽标） ---------- */
-  /* 警告色：提示条图标点、描边、文字（取自 Element Plus warning，与 el-alert 观感一致） */
-  --qt-warning: #b88230;
-  /* 警告浅底：提示条与占位页徽标的背景，亮色下不刺眼 */
+  /* 焦点环 */
+  --qt-focus: rgba(17, 17, 17, 0.25);
+  /* 收藏星标 */
+  --qt-star: #96651a;
+  /* 状态色 */
+  --qt-success: #1a7a55;
+  --qt-success-soft: #e6f3ec;
+  --qt-warning: #9a5b13;
   --qt-warning-bg: #fdf6ec;
-  /* 警告描边：浅底上的边界线 */
   --qt-warning-border: #f5dab1;
-  /* 成功色：离线工具的「数据不上传」徽标点 */
-  --qt-success: #4e9a3f;
 
-  /* ---------- 圆角 ---------- */
-  /* 小圆角：标签、输入框内小元素 */
-  --qt-radius-sm: 6px;
-  /* 中圆角：卡片、按钮、导航项 */
-  --qt-radius-md: 10px;
-  /* 大圆角：弹窗、抽屉、大面板 */
-  --qt-radius-lg: 16px;
-  /* 全站圆角刻度到此闭合：4 / 6 / 10 / 16 / 20，其余一律胶囊 999px。
-     下面几个是补位档，供新代码直接使用；Element Plus 的圆角也走这条线。 */
+  /* ---------- 圆角（4 / 8 / 12 / 16 / 20 / 999） ---------- */
   --qt-radius-xs: 4px;
+  --qt-radius-sm: 8px;
+  --qt-radius-md: 12px;
+  --qt-radius-lg: 16px;
   --qt-radius-xl: 20px;
   --qt-radius-pill: 999px;
-  --el-border-radius-base: 8px;
-  --el-border-radius-small: 6px;
-  --el-border-radius-round: 20px;
 
   /* ---------- 间距 ---------- */
-  /* 间距 1 档：4px，图标与文字之间等极小间隙 */
   --qt-space-1: 4px;
-  /* 间距 2 档：8px，控件内部紧凑间距 */
   --qt-space-2: 8px;
-  /* 间距 3 档：12px，同级元素间距 */
   --qt-space-3: 12px;
-  /* 间距 4 档：16px，常用栅格间距（移动端页面留白） */
   --qt-space-4: 16px;
-  /* 间距 5 档：24px，区块间距 */
   --qt-space-5: 24px;
-  /* 间距 6 档：32px，页面级大区块间距（桌面端页面留白） */
   --qt-space-6: 32px;
 
   /* ---------- 阴影 ---------- */
-  /* 卡片阴影：静止卡片、侧栏手柄的轻投影 */
-  --qt-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
-  /* 浮层阴影：抽屉、下拉、悬浮面板 */
-  --qt-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.1);
+  --qt-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --qt-shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.09);
+  --qt-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.14);
 
   /* ---------- 布局 ---------- */
-  /* 左侧导航栏宽度：176px 展开（P5.40 由 200px 收窄：右缘死白过多、与内容区比例失衡），
-     AppShell 折叠时改写为 56px */
-  --qt-rail-w: 176px;
-  /* 内容区四周留白：桌面 28px，移动端由 AppShell 覆盖为 16px */
-  --qt-shell-pad: 28px;
+  /* 左侧导航栏宽度：208px 展开；AppShell 折叠时改写为 64px */
+  --qt-rail-w: 208px;
+  /* 内容区左右留白：随视口在 20–40px 之间；移动端由 AppShell 覆盖为 16px */
+  --qt-shell-pad: clamp(20px, 2.2vw, 40px);
+
+  /* ---------- Element Plus 映射（主色与圆角；bg/text/border 见下方 2026-12-31 收口块） ---------- */
+  --el-color-primary: var(--qt-primary);
+  --el-color-primary-light-3: var(--qt-primary-hover);
+  --el-color-primary-light-5: var(--qt-border-strong);
+  --el-color-primary-light-7: var(--qt-border-strong);
+  --el-color-primary-light-8: var(--qt-border);
+  --el-color-primary-light-9: var(--qt-primary-soft);
+  --el-color-primary-dark-2: var(--qt-primary-hover);
+  --el-color-success: var(--qt-success);
+  --el-color-warning: var(--qt-warning);
+  --el-color-danger: var(--qt-danger);
+  --el-border-radius-base: var(--qt-radius-md);
+  --el-border-radius-small: var(--qt-radius-sm);
+  --el-border-radius-round: 20px;
+
+  /* ---------- Element Plus 背景 / 填充 / 文字 / 描边（2026-12-31 收口） ----------
+     之前只映射了主色/语义色/圆角，EP 组件的 bg/text/border 还是默认蓝灰（亮 #f5f7fa/#606266，
+     暗 #141414 系）。这里全部改指 --qt-* 别名：var() 在计算值阶段求值，亮/暗随 html.dark 翻。
+     html.dark 块里必须再声明一遍——element-plus 的 dark/css-vars.css 用 html.dark 选择器，
+     优先级高于 :root，只写 :root 会被它盖回 EP 默认暗色。 */
+  --el-bg-color: var(--qt-bg-card);
+  --el-bg-color-page: var(--qt-bg-page);
+  --el-bg-color-overlay: var(--qt-bg-elevated);
+  --el-fill-color: var(--qt-bg-subtle);
+  --el-fill-color-light: var(--qt-bg-subtle);
+  --el-fill-color-lighter: var(--qt-bg-subtle);
+  --el-fill-color-extra-light: var(--qt-bg-subtle);
+  --el-fill-color-dark: var(--qt-bg-hover);
+  --el-fill-color-darker: var(--qt-bg-hover);
+  --el-fill-color-blank: var(--qt-bg-card);
+  --el-text-color: var(--qt-text-primary);
+  --el-text-color-primary: var(--qt-text-primary);
+  --el-text-color-regular: var(--qt-text-primary);
+  --el-text-color-secondary: var(--qt-text-secondary);
+  --el-text-color-placeholder: var(--qt-text-tertiary);
+  --el-text-color-disabled: var(--qt-text-tertiary);
+  --el-border-color: var(--qt-border-strong);
+  --el-border-color-light: var(--qt-border);
+  --el-border-color-lighter: var(--qt-border);
+  --el-border-color-extra-light: var(--qt-border);
+  --el-border-color-dark: var(--qt-border-strong);
+  --el-border-color-darker: var(--qt-border-strong);
+  --el-border-color-hover: var(--qt-border-strong);
+  --el-box-shadow: var(--qt-shadow-pop);
+  --el-box-shadow-light: var(--qt-shadow-pop);
+  --el-box-shadow-lighter: var(--qt-shadow-card);
+  --el-box-shadow-dark: var(--qt-shadow-pop);
 }
 
 html.dark {
   /* ---------- 颜色（原有 9 个，勿删） ---------- */
-  --qt-bg-page: #141414;
-  --qt-bg-card: #1d1e1f;
-  --qt-bg-hover: #262727;
-  --qt-text-primary: #e5eaf3;
-  --qt-text-secondary: #a3a6ad;
-  --qt-border: #414243;
-  --qt-primary: #409eff;
+  --qt-bg-page: #090909;
+  --qt-bg-card: #111111;
+  --qt-bg-hover: #1e1e1e;
+  --qt-text-primary: #f5f5f5;
+  --qt-text-secondary: #a0a0a0;
+  --qt-border: #242424;
+  --qt-primary: #f5f5f5;
   --qt-shadow: rgba(0, 0, 0, 0.5);
-  --qt-danger: #f78989;
+  --qt-danger: #f77f79;
 
-  /* ---------- 颜色（新增） ---------- */
-  /* 暗色浮层底色：比卡片再亮一档，用于抽屉/下拉，保证层叠可辨 */
-  --qt-bg-elevated: #232324;
-  /* 暗色强描边：比 --qt-border 更亮，保证边界可见 */
-  --qt-border-strong: #4c4d4f;
-  /* 暗色三级文字：弱化说明文字，仍需可读 */
-  --qt-text-tertiary: #8d9095;
-  /* 暗色主色 hover：暗底下提亮，与亮色同值 */
-  --qt-primary-hover: #66b1ff;
-  /* 暗色实心按钮文字色：深色底上仍用白字，对比度 ≥4.5:1 */
-  --qt-on-primary: #ffffff;
-  /* 暗色状态色：文字提亮、底色压暗，保证深色底上仍可读 */
+  /* ---------- 颜色（v2 新增） ---------- */
+  --qt-bg-subtle: #191919;
+  --qt-bg-elevated: #222222;
+  --qt-bg-card-hover: #161616;
+  --qt-border-strong: #3a3a3a;
+  --qt-text-tertiary: #828282;
+  --qt-primary-hover: #ffffff;
+  --qt-primary-soft: rgba(255, 255, 255, 0.1);
+  --qt-on-primary: #0a0a0a;
+  --qt-focus: rgba(255, 255, 255, 0.28);
+  --qt-star: #f0b45e;
+  --qt-success: #4cc38a;
+  --qt-success-soft: rgba(76, 195, 138, 0.14);
   --qt-warning: #e6a23c;
   --qt-warning-bg: rgba(230, 162, 60, 0.12);
   --qt-warning-border: rgba(230, 162, 60, 0.38);
-  --qt-success: #7bc86a;
-  /* 暗色卡片阴影：深色背景需要更重的投影才看得见 */
+
+  /* 暗色卡片阴影 */
   --qt-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
-  /* 暗色浮层阴影：抽屉/下拉的深投影 */
-  --qt-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --qt-shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.5);
+  --qt-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.6);
+
+  /* Element Plus 映射：暗色下主色变近白，主按钮文字 / knob 必须翻成深色 */
+  --el-color-white: var(--qt-on-primary);
+  --el-color-primary: var(--qt-primary);
+  --el-color-primary-light-3: var(--qt-primary-hover);
+  --el-color-primary-light-5: var(--qt-border-strong);
+  --el-color-primary-light-7: var(--qt-border-strong);
+  --el-color-primary-light-8: var(--qt-border);
+  --el-color-primary-light-9: var(--qt-primary-soft);
+  --el-border-radius-base: var(--qt-radius-md);
+  --el-border-radius-small: var(--qt-radius-sm);
+  --el-border-radius-round: 20px;
+
+  /* Element Plus 背景/填充/文字/描边：与 :root 同值再声明一遍（覆盖 EP dark/css-vars.css 的 html.dark 默认值） */
+  --el-bg-color: var(--qt-bg-card);
+  --el-bg-color-page: var(--qt-bg-page);
+  --el-bg-color-overlay: var(--qt-bg-elevated);
+  --el-fill-color: var(--qt-bg-subtle);
+  --el-fill-color-light: var(--qt-bg-subtle);
+  --el-fill-color-lighter: var(--qt-bg-subtle);
+  --el-fill-color-extra-light: var(--qt-bg-subtle);
+  --el-fill-color-dark: var(--qt-bg-hover);
+  --el-fill-color-darker: var(--qt-bg-hover);
+  --el-fill-color-blank: var(--qt-bg-card);
+  --el-text-color: var(--qt-text-primary);
+  --el-text-color-primary: var(--qt-text-primary);
+  --el-text-color-regular: var(--qt-text-primary);
+  --el-text-color-secondary: var(--qt-text-secondary);
+  --el-text-color-placeholder: var(--qt-text-tertiary);
+  --el-text-color-disabled: var(--qt-text-tertiary);
+  --el-border-color: var(--qt-border-strong);
+  --el-border-color-light: var(--qt-border);
+  --el-border-color-lighter: var(--qt-border);
+  --el-border-color-extra-light: var(--qt-border);
+  --el-border-color-dark: var(--qt-border-strong);
+  --el-border-color-darker: var(--qt-border-strong);
+  --el-border-color-hover: var(--qt-border-strong);
+  --el-box-shadow: var(--qt-shadow-pop);
+  --el-box-shadow-light: var(--qt-shadow-pop);
+  --el-box-shadow-lighter: var(--qt-shadow-card);
+  --el-box-shadow-dark: var(--qt-shadow-pop);
 }

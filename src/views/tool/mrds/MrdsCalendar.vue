@@ -120,13 +120,13 @@ function pick(cell) {
 .mc-cell { position: relative; height: 40px; border: 0; border-radius: 6px; background: transparent; color: var(--el-text-color-primary); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 12.5px; }
 .mc-cell:hover:not(.empty) { background: var(--el-fill-color-light); }
 /* 选中态必须盖过 hover，否则白字落在浅灰底上几乎看不见 */
-.mc-cell.on, .mc-cell.on:hover { background: var(--el-color-primary); color: #fff; }
+.mc-cell.on, .mc-cell.on:hover { background: var(--el-color-primary); color: var(--qt-on-primary); }
 .mc-cell.empty { cursor: default; }
 .mc-cell.range { background: var(--el-color-primary-light-9); }
-.mc-cell.on { background: var(--el-color-primary); color: #fff; }
+.mc-cell.on { background: var(--el-color-primary); color: var(--qt-on-primary); }
 .mc-cell.dim .mc-day { color: var(--el-text-color-placeholder); }
 .mc-day { line-height: 1; }
 .mc-count { font-size: 10px; line-height: 1; color: var(--el-text-color-secondary); }
-.mc-cell.on .mc-count { color: rgba(255, 255, 255, .85); }
+.mc-cell.on .mc-count { color: var(--qt-on-primary); opacity: .82; }
 .mc-hint { margin: 8px 0 0; font-size: 11px; color: var(--el-text-color-secondary); }
 </style>

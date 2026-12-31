@@ -403,14 +403,12 @@ onBeforeUnmount(() => {
     <aside ref="railRef" class="qt-rail">
       <!-- Logo：P5.33 起首字徽标换成 Lucide rabbit 图标（收起态只留图标，图标本身就是完整标识） -->
       <RouterLink class="qt-rail__logo" to="/" title="返回首页">
-        <BrandMark class="qt-rail__logo-mark" :size="24" />
+        <span class="qt-rail__logo-mark"><BrandMark :size="20" :stroke-width="2" /></span>
         <span class="qt-rail__logo-text">{{ APP_INFO.name }}</span>
       </RouterLink>
 
       <nav id="qt-rail-nav" class="qt-rail__nav" aria-label="主导航">
         <div v-for="group in NAV_GROUPS" :key="group.title" class="qt-rail__group">
-          <!-- 分组标题：小号灰字，收起态隐藏 -->
-          <p class="qt-rail__group-title">{{ group.title }}</p>
           <template v-for="item in group.items" :key="item.to">
             <!-- 在线服务 + 后端 offline：渲染成真正的 <button disabled>（没有 href，键盘也进不去），
                  title 给出原因；图标与文字位置保持不变，解锁时不会跳动 -->
@@ -667,8 +665,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: var(--qt-rail-w);
   height: 100vh;
+  padding: 14px 12px 12px;
   border-right: 1px solid var(--qt-border);
-  background-color: var(--qt-bg-card);
+  background-color: var(--qt-bg-page);
   transition: width 0.18s ease, transform 0.18s ease, background-color 0.2s, border-color 0.2s;
 }
 
@@ -677,34 +676,46 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 60px;
-  padding: 0 12px;
+  gap: 10px;
+  height: auto;
+  padding: 4px 8px 18px;
   color: var(--qt-text-primary);
   /* P5.42：站点名统一用品牌展示字体（得意黑子集，与首页 hero 标题同一款）。
      之前这里继承 body 的 MiSans，于是「左栏 logo」和「首页大标题」两处同一个站名是两种字——
      用户一眼就看出不是同一款。子集外的字仍逐个回退 --qt-font-sans。 */
   font-family: var(--qt-font-display, "SmileySans", sans-serif);
   font-synthesis: none;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
+  letter-spacing: 0.5px;
+  line-height: 1;
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
 }
 
-/* P5.33：图标位（原 28px 实心方块徽标）：24px 线性图标摆在同样的 28px 槽位里，左缘不移动 */
+/* 品牌贴片：32px 圆角方底 + 主色兔子图标 */
 .qt-rail__logo-mark {
   flex: 0 0 auto;
-  display: block;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background-color: var(--qt-primary-soft);
   color: var(--qt-primary);
+}
+.qt-rail__logo-mark :deep(svg) {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 
 /* 导航区：独立滚动，底部区因此始终可见 */
 .qt-rail__nav {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 4px 6px 8px;
+  padding: 0;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -713,33 +724,22 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-/* 分组标题：小号灰字，收起态隐藏 */
-.qt-rail__group-title {
-  margin: 12px 0 4px;
-  padding: 0 6px;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--qt-text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-/* 导航项：图标 + 文字；选中态 = 左侧 3px 竖条 + 强调色文字 + 浅底 */
+/* 导航项：图标 + 文字；选中态 = 浮层底 + 1px 内描边 + 主色图标 */
 .qt-rail__link {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   height: 38px;
-  padding: 0 8px;
+  padding: 0 12px;
   border: none;
-  border-radius: var(--qt-radius-md);
+  border-radius: 10px;
   background-color: transparent;
   color: var(--qt-text-secondary);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
   text-align: left;
   text-decoration: none;
   white-space: nowrap;
@@ -748,26 +748,19 @@ onBeforeUnmount(() => {
   transition: background-color 0.16s, color 0.16s;
 
   &:hover {
-    background-color: var(--qt-bg-hover);
+    background-color: var(--qt-bg-subtle);
     color: var(--qt-text-primary);
   }
 
   &.is-active {
-    background-color: var(--qt-bg-hover);
-    color: var(--qt-primary);
+    background-color: var(--qt-bg-elevated);
+    color: var(--qt-text-primary);
     font-weight: 600;
-  }
+    box-shadow: inset 0 0 0 1px var(--qt-border);
 
-  &.is-active::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 0;
-    width: 3px;
-    height: 18px;
-    margin-top: -9px;
-    border-radius: 0 2px 2px 0;
-    background-color: var(--qt-primary);
+    .qt-rail__icon {
+      color: var(--qt-primary);
+    }
   }
 }
 
@@ -789,10 +782,6 @@ onBeforeUnmount(() => {
 
   &.is-active {
     color: var(--qt-text-tertiary);
-  }
-
-  &.is-active::before {
-    background-color: var(--qt-text-tertiary);
   }
 }
 
@@ -835,7 +824,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 6px;
+  padding: 10px 0 0;
   border-top: 1px solid var(--qt-border);
 }
 
@@ -936,14 +925,13 @@ onBeforeUnmount(() => {
 
 /* ---------------------------------------------------------------- 桌面（≥1024px）：折叠态 */
 @media (min-width: 1024px) {
-  /* 折叠：栏宽收到 56px，内容区随之左移 */
+  /* 折叠：栏宽收到 64px，内容区随之左移 */
   .qt-shell.is-collapsed {
-    --qt-rail-w: 56px;
+    --qt-rail-w: 64px;
   }
 
-  /* 收起态隐藏文字，只留居中的图标；选中态竖条保留 */
+  /* 收起态隐藏文字，只留居中的图标 */
   .qt-shell.is-collapsed .qt-rail__label,
-  .qt-shell.is-collapsed .qt-rail__group-title,
   .qt-shell.is-collapsed .qt-rail__logo-text {
     display: none;
   }
@@ -956,12 +944,10 @@ onBeforeUnmount(() => {
 
   .qt-shell.is-collapsed .qt-rail__logo {
     justify-content: center;
-    padding: 0;
+    padding: 4px 0 18px;
   }
 
-  /* 收起态导航项与栏边只留 8px，保证 3px 竖条贴住栏内缘 */
-  .qt-shell.is-collapsed .qt-rail__nav,
-  .qt-shell.is-collapsed .qt-rail__footer {
+  .qt-shell.is-collapsed .qt-rail {
     padding-left: 8px;
     padding-right: 8px;
   }

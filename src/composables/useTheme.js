@@ -70,8 +70,8 @@ function resolveTheme() {
 }
 
 // 页面底色（与 variables.scss 的 --qt-bg-page 保持一致）：供 <meta theme-color> 使用
-const THEME_COLOR_LIGHT = '#f5f7fa'
-const THEME_COLOR_DARK = '#141414'
+const THEME_COLOR_LIGHT = '#f6f6f6'
+const THEME_COLOR_DARK = '#090909'
 
 // 应用主题：同步 ref 状态、<html> 类名、原生控件配色与手机地址栏颜色
 function applyTheme(theme) {

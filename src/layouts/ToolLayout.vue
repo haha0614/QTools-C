@@ -26,7 +26,9 @@ const props = defineProps({
   breadcrumb: { type: Array, default: () => [] },
   /** 是否为纯本地运算工具：false 时不显示「数据不上传」角标（需要后端处理的工具必须传 false） */
   localOnly: { type: Boolean, default: true },
-  maxWidth: { type: String, default: '880px' }
+  maxWidth: { type: String, default: '880px' },
+  /** 隐藏面包屑（列表型页面页头更干净，例如每日大赛） */
+  hideCrumbs: { type: Boolean, default: false }
 })
 
 /** 面包屑：页面未传时退化为「工具 / {title}」，保证任何工具页都有同一级导航 */
@@ -43,7 +45,7 @@ const rootStyle = computed(() => ({ '--tl-max': props.maxWidth || '880px' }))
   <section class="tl-root" :style="rootStyle">
     <header class="tl-head">
       <!-- 面包屑：中间项可点，末项是当前工具（不可点，aria-current 标记） -->
-      <nav class="tl-crumbs" aria-label="面包屑">
+      <nav v-if="!hideCrumbs" class="tl-crumbs" aria-label="面包屑">
         <template v-for="(item, index) in crumbs" :key="`${index}-${item.label}`">
           <span v-if="index > 0" class="tl-crumbs__sep" aria-hidden="true">/</span>
           <span v-if="index === crumbs.length - 1" class="tl-crumbs__current" aria-current="page">
@@ -59,6 +61,8 @@ const rootStyle = computed(() => ({ '--tl-max': props.maxWidth || '880px' }))
       <div class="tl-title-row">
         <h1 class="tl-title">{{ title }}</h1>
         <span v-if="localOnly" class="tl-badge">🔒 数据不上传</span>
+        <!-- 标题旁的补充信息（例如总数/今日新增） -->
+        <slot name="titleExtra" />
         <!-- 标题右侧操作区：搜索、视图切换这类"全局设置"放这里，不占筛选区 -->
         <div v-if="$slots.headActions" class="tl-head-actions">
           <slot name="headActions" />

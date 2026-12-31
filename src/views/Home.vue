@@ -1,29 +1,26 @@
 <!--
   Home.vue —— 首页（工具索引）
-  结构：Hero 营销位 → 三步使用指引 → 工具索引（搜索 / 分类 / 最近使用 / 卡片网格）→ 页内页脚说明
-  外壳：全站导航与页头由 AppShell 承载，本页不再引入 AppHeader / AppFooter，也不放全站导航。
-  数据：onMounted 调用 @/api/tool.js 的 getToolList()（GET /toolInfo/list）；失败时提示并回退 FALLBACK_TOOLS。
-  主题：颜色一律取自全局 CSS 变量（--qt-*），暗色模式由 html.dark 覆盖变量自动生效，本页无主题判断逻辑。
+  结构：Hero（左标题 + 右搜索）→ 工具索引（标题 + 计数、分类 chips、单一卡片网格）→ 页内页脚
+  设计：QTools-C/DESIGN.md v2（纯中性 × 黑白；首页不再展示离线/在线分组、徽标、三步指引与特性胶囊）。
+  数据：onMounted 调 @/api/toolInfo/list（getToolList）；失败时提示并回退 FALLBACK_TOOLS。
+  排序：在线工具（offline:false）排前，离线工具随后；offline 字段只留在数据层。
+  主题：颜色一律取自全局 CSS 变量（--qt-*），暗色模式由 html.dark 覆盖变量自动生效。
 -->
 <script setup>
 // ========== 依赖引入 ==========
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { getToolList } from '@/api/tool.js' // GET /toolInfo/list，返回工具数组
 import { APP_INFO } from '@/utils/constants' // 站点信息常量（名称、版权等）
 import * as ElementPlusIcons from '@element-plus/icons-vue' // 按名字动态取图标组件
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue' // 品牌图形（与左栏 / 顶栏同源），hero 标题前那一枚
-// P5.77：工具分「离线可用 / 在线服务」，以及后端可用的兜底状态
-import { isOfflineRoute, isOfflineTool, splitToolsBySection, toolBadgeText } from '@/utils/serviceCatalog'
+import { isOfflineTool } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolFavorites } from '@/composables/useToolFavorites'
+import { shortToolDesc } from '@/utils/toolCopy' // 首页与全部工具页共用的短描述
 
 // ========== 常量 ==========
-// 最近使用的持久化键与上限
-const RECENT_KEY = 'qtools:recent-tools'
-const RECENT_MAX = 6
-
 // 分类 chips：key 与 normalizeTool 计算出的 category 对应
 const CATEGORIES = [
   { key: 'all', label: '全部' },
@@ -35,91 +32,32 @@ const CATEGORIES = [
   { key: 'media', label: '媒体' }
 ]
 
-// 三步使用指引（纯展示数据）
-const GUIDE_STEPS = [
-  { title: '选工具', desc: '从下面的索引里挑一个，或直接搜索名称与用途' },
-  { title: '粘贴 / 上传内容', desc: '文本、图片、文件都只在浏览器内存里处理' },
-  { title: '直接拿结果', desc: '结果即时生成，全程不经过服务器' }
+// 搜索面板的快捷试搜
+const QUICK_SEARCHES = [
+  { label: 'JSON 格式化', q: 'JSON' },
+  { label: '时间戳', q: '时间戳' },
+  { label: '正则', q: '正则' },
+  { label: '密码', q: '密码' }
 ]
 
-// 后端 tool_info 暂无分类字段，先按工具 id 硬编码映射（1/2 → 文本、3 → 安全）；
-// 后续后端补上 category 字段后改为直接读 item.category，删除这张映射表即可。
-const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media' }
+// 展示用的短描述见 @/utils/toolCopy（首页 / 全部工具页共用一份）。
+// 后端分类别名 → 首页 chips 的 key（每日大赛后端给的是 video，首页归到 媒体）
+const CATEGORY_ALIAS = { video: 'media' }
+
+// 后端旧数据没有分类字段时按工具 id 兜底映射
+const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media', 10: 'media' }
 
 // 内置兜底数据：接口不可用时使用，id 与后端 tool_info 对齐以便沿用 id → 分类映射
 const FALLBACK_TOOLS = [
-  {
-    id: 1,
-    toolName: 'JSON格式化工具',
-    toolDesc: 'JSON格式化、压缩、语法校验',
-    toolRoute: '/tool/json',
-    icon: 'Document',
-    category: 'text',
-    sort: 1
-  },
-  {
-    id: 2,
-    toolName: '文本字数统计',
-    toolDesc: '统计汉字、字符、行数，可清除空格',
-    toolRoute: '/tool/text-count',
-    icon: 'EditPen',
-    category: 'text',
-    sort: 2
-  },
-  {
-    id: 3,
-    toolName: '随机密码生成',
-    toolDesc: '自定义长度，支持大小写、数字、符号',
-    toolRoute: '/tool/pwd-gen',
-    icon: 'Key',
-    category: 'security',
-    sort: 3
-  },
-  {
-    id: 5,
-    toolName: '时间戳转换',
-    toolDesc: 'Unix 时间戳与日期互转，支持时区与偏移量',
-    toolRoute: '/tool/timestamp',
-    icon: 'Clock',
-    category: 'encode',
-    sort: 5
-  },
-  {
-    id: 6,
-    toolName: 'Base64 / URL 编解码',
-    toolDesc: 'Base64、URL、HTML 实体互转，支持文件与图片',
-    toolRoute: '/tool/codec',
-    icon: 'Switch',
-    category: 'encode',
-    sort: 6
-  },
-  {
-    id: 7,
-    toolName: '正则测试',
-    toolDesc: '实时匹配高亮、捕获组与替换预览',
-    toolRoute: '/tool/regex',
-    icon: 'Search',
-    category: 'dev',
-    sort: 7
-  },
-  {
-    id: 8,
-    toolName: 'Cron 表达式解析',
-    toolDesc: '看懂 5 字段 cron，推演接下来几次执行时间',
-    toolRoute: '/tool/cron',
-    icon: 'Timer',
-    category: 'dev',
-    sort: 8
-  },
-  {
-    id: 9,
-    toolName: '抖音去水印',
-    toolDesc: '粘贴抖音分享链接，取回无水印原片直链',
-    toolRoute: '/tool/watermark',
-    icon: 'Download',
-    category: 'media',
-    sort: 9
-  }
+  { id: 1, toolName: 'JSON格式化工具', toolDesc: 'JSON格式化、压缩、语法校验', toolRoute: '/tool/json', icon: 'Document', category: 'text', sort: 1 },
+  { id: 2, toolName: '文本字数统计', toolDesc: '统计汉字、字符、行数，可清除空格', toolRoute: '/tool/text-count', icon: 'EditPen', category: 'text', sort: 2 },
+  { id: 3, toolName: '随机密码生成', toolDesc: '自定义长度，支持大小写数字符号', toolRoute: '/tool/pwd-gen', icon: 'Key', category: 'security', sort: 3 },
+  { id: 5, toolName: '时间戳转换', toolDesc: 'Unix 时间戳与日期双向转换', toolRoute: '/tool/timestamp', icon: 'Clock', category: 'encode', sort: 5 },
+  { id: 6, toolName: 'Base64 / URL 编解码', toolDesc: 'Base64、URL、HTML 实体互转', toolRoute: '/tool/codec', icon: 'Switch', category: 'encode', sort: 6 },
+  { id: 7, toolName: '正则测试', toolDesc: '实时匹配高亮、捕获组与替换预览', toolRoute: '/tool/regex', icon: 'Search', category: 'dev', sort: 7 },
+  { id: 8, toolName: 'Cron 表达式解析', toolDesc: '看懂 5 字段 cron 与执行时间', toolRoute: '/tool/cron', icon: 'Timer', category: 'dev', sort: 8 },
+  { id: 9, toolName: '抖音去水印', toolDesc: '粘贴抖音链接，取回无水印原片', toolRoute: '/tool/watermark', icon: 'Download', category: 'media', sort: 9 },
+  { id: 10, toolName: '每日大赛', toolDesc: '去广告，按分类与标签浏览内容', toolRoute: '/tool/mrds', icon: 'VideoPlay', category: 'media', sort: 10 }
 ]
 
 // ========== 响应式状态 ==========
@@ -132,17 +70,15 @@ const loading = ref(true) // 加载中：渲染骨架占位
 const loadError = ref(false) // 加载失败：渲染提示条
 const keyword = ref('') // 搜索关键词
 const category = ref('all') // 当前分类
-
-const recentTools = ref([]) // 最近使用：{ id, name, route }
-const toolsSection = ref(null) // 工具索引区，供 Hero 主按钮平滑滚动
+const searchInput = ref(null) // 搜索输入框（/ 聚焦、Esc 清空、快捷词聚焦用）
 
 // ========== 字段映射 ==========
 // 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
-// 分类来源：优先用后端字段；否则按 id 映射
+// 分类来源：优先用后端字段（video 归到 media）；否则按 id 映射
 const resolveCategory = (item) => {
-  if (item.category) return item.category
+  if (item.category) return CATEGORY_ALIAS[item.category] || item.category
   const byId = CATEGORY_BY_ID[item.id]
   if (byId) return byId
   return 'other'
@@ -152,14 +88,14 @@ const resolveCategory = (item) => {
 const normalizeTool = (item) => ({
   id: item.id,
   name: item.toolName,
-  desc: item.toolDesc,
+  desc: shortToolDesc(item.toolRoute, item.toolDesc),
   route: item.toolRoute,
   icon: item.icon,
   sort: item.sort,
   // 后台显式标了 external，或 route 本身就是静态页 / 外站地址
   external: !!item.external || isStaticRoute(item.toolRoute),
   category: resolveCategory(item),
-  // P5.77：离线可用 = 路由命中前端白名单（纯浏览器运算，后端挂掉也能用）
+  // 离线可用 = 路由命中前端白名单（纯浏览器运算，后端挂掉也能用）；仅用于排序与锁定判断，不在界面展示
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
@@ -199,8 +135,8 @@ const fetchTools = async () => {
   }
 }
 
-// ========== 过滤 ==========
-// 本地过滤：分类 + 关键词（匹配名称 / 描述 / 路由）；离线 / 在线的拆分交给下面的分区
+// ========== 过滤与排序 ==========
+// 本地过滤：分类 + 关键词（匹配名称 / 描述 / 路由）
 const filteredTools = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   return toolList.value.filter((tool) => {
@@ -212,201 +148,115 @@ const filteredTools = computed(() => {
   })
 })
 
-// ========== 分区（P5.77 二期） ==========
-// 两个固定分区：离线工具在前、在线服务在后；空区自动不渲染（例如只有离线工具时只出一区）。
-// 分区只做「拆」，分类 / 关键词过滤仍在 filteredTools 里，两区共用同一份结果。
-const sections = computed(() => splitToolsBySection(filteredTools.value))
+// 在线工具（offline:false）排前，离线工具随后；组内保持原顺序（Array.sort 稳定）
+const sortedTools = computed(() =>
+  [...filteredTools.value].sort((a, b) => Number(a.offline) - Number(b.offline))
+)
 
-// ========== 最近使用 ==========
-// 读取：localStorage 里存的是接口风格字段 { id, toolName, toolRoute }，这里转成视图字段
-const readRecent = () => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
-    if (!Array.isArray(raw)) return []
-    return raw
-      .filter((item) => item && item.toolRoute)
-      .map((item) => ({ id: item.id, name: item.toolName || item.toolRoute, route: item.toolRoute }))
-      .slice(0, RECENT_MAX)
-  } catch (err) {
-    // 隐私模式 / 脏数据都不应影响首页渲染
-    console.warn('[Home] 最近使用读取失败：', err)
-    return []
-  }
-}
-
-// 写入：按路由去重、最新在前、最多 RECENT_MAX 条
-const saveRecent = (list) => {
-  try {
-    localStorage.setItem(
-      RECENT_KEY,
-      JSON.stringify(list.map((tool) => ({ id: tool.id, toolName: tool.name, toolRoute: tool.route })))
-    )
-  } catch (err) {
-    console.warn('[Home] 最近使用写入失败：', err)
-  }
-}
-
-const rememberTool = (tool) => {
-  const entry = { id: tool.id, name: tool.name, route: tool.route }
-  const next = [entry, ...recentTools.value.filter((item) => item.route !== entry.route)].slice(0, RECENT_MAX)
-  recentTools.value = next
-  saveRecent(next)
-}
+// 搜索面板右上角：全部工具数（不随过滤变化）
+const totalCountText = computed(() => toolList.value.length + ' 个工具')
 
 // ========== 交互 ==========
-// 在线服务 + 后端 offline：卡片 / 最近使用项禁用（离线工具永远不锁）
+// 在线服务 + 后端 offline：卡片禁用（离线工具永远不锁）
 const isToolLocked = (tool) => Boolean(tool) && !tool.offline && backendOffline.value
-const isRouteLocked = (route) => !isOfflineRoute(route) && backendOffline.value
 // 禁用态的统一提示（与侧栏、占位页同一句话）
 const LOCKED_HINT = '后端服务暂不可用'
-// 卡片徽标：离线「离线 · 数据不上传」；在线不再标「需后端」，只有掉线时显示「暂不可用」（空串=不渲染）
-const badgeOf = (tool) => toolBadgeText(tool, isToolLocked(tool))
 
-// 点击卡片 / 最近使用项：external 或静态页整页跳转，其余走 vue-router
+// 点击卡片：external 或静态页整页跳转，其余走 vue-router
 const goTool = (tool) => {
   if (!tool || !tool.route) return
-  // 锁住的在线服务：点了也不动，说明由 title 与徽标给出
+  // 锁住的在线服务：点了也不动，说明由 title 给出
   if (isToolLocked(tool)) return
-  rememberTool(tool)
   if (tool.external || isStaticRoute(tool.route)) window.location.href = tool.route
   else router.push(tool.route)
 }
 
-// ========== 锚点滚动 ==========
-// 顶栏让位高度：优先读 CSS 变量 --qt-topbar-h（AppShell 移动端为 48px），
-// 其次读 .qt-topbar 实际高度（桌面 display:none 时为 0），都读不到才用 56 兜底。
-const TOPBAR_FALLBACK = 56
-const readTopbarHeight = (el) => {
-  const fromVar = parseFloat(getComputedStyle(el).getPropertyValue('--qt-topbar-h'))
-  if (Number.isFinite(fromVar) && fromVar > 0) return fromVar
-  const bar = document.querySelector('.qt-topbar')
-  if (bar) return Math.round(bar.getBoundingClientRect().height)
-  return TOPBAR_FALLBACK
+// 快捷试搜：写入关键词并聚焦输入框
+const applyQuick = (q) => {
+  keyword.value = q
+  if (searchInput.value) searchInput.value.focus()
 }
 
-// 找真正的滚动容器：AppShell 的 .qt-shell__main 没有 overflow，滚动的是文档；
-// 仍然逐级向上探测，避免将来外壳改成内部滚动时退化为"点不动"。
-const getScrollParent = (el) => {
-  let node = el ? el.parentElement : null
-  while (node && node !== document.body && node !== document.documentElement) {
-    const style = window.getComputedStyle(node)
-    const canScroll = /(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1
-    if (canScroll) return node
-    node = node.parentElement
-  }
-  return null
-}
-
-// Hero 主按钮：滚到工具索引区块标题稍上方（12px 呼吸 + 顶栏高度），不用 scrollIntoView
-const scrollToTools = () => {
-  const el = toolsSection.value
-  if (!el) return
-  const offset = readTopbarHeight(el) + 12
-  const scroller = getScrollParent(el)
-  if (scroller) {
-    const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - offset
-    scroller.scrollTo({ top, behavior: 'smooth' })
+// 全局快捷键：/ 聚焦搜索，Esc 清空并失焦
+const onGlobalKeydown = (e) => {
+  const tag = (document.activeElement && document.activeElement.tagName) || ''
+  if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+    e.preventDefault()
+    if (searchInput.value) searchInput.value.focus()
     return
   }
-  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' })
+  if (e.key === 'Escape' && document.activeElement === searchInput.value) {
+    keyword.value = ''
+    if (searchInput.value) searchInput.value.blur()
+  }
 }
 
-// 首次挂载：读最近使用 + 拉工具列表
+// 首次挂载：拉工具列表 + 收藏态；绑定快捷键；卸载时解绑
 onMounted(() => {
-  recentTools.value = readRecent()
   fetchTools()
   loadToolFavorites()
+  document.addEventListener('keydown', onGlobalKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
 
 <template>
   <div class="home-page">
-    <!-- ===== 1. Hero 营销位：浅底细线框，纯文字 ===== -->
-    <section class="hero">
-      <!-- P5.42：站点名前的品牌图形与左栏 / 顶栏是同一枚（BrandMark 内联 SVG，吃 --qt-primary）；
-           与标题同一行、同一基准线居中，窄屏缩到 30px -->
-      <div class="hero__brand">
-        <BrandMark class="hero__logo" :size="44" :stroke-width="1.7" />
-        <h1 class="hero__title">{{ APP_INFO.name }}</h1>
+    <!-- ===== 1. Hero：左标题 + 右搜索（产品优先） ===== -->
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="hero-copy">
+        <h1 id="heroTitle" class="display">
+          <BrandMark class="display-mark" :size="40" :stroke-width="2" />
+          <span>{{ APP_INFO.name }}</span>
+        </h1>
       </div>
-      <p class="hero__subtitle">在线工具，打开即用，数据只留在你自己的浏览器里</p>
 
-      <ul class="hero__badges">
-        <li class="hero__badge">⚡ 纯本地运算</li>
-        <li class="hero__badge">🔓 免注册即用</li>
-        <li class="hero__badge">🚫 数据不上传</li>
-      </ul>
-
-      <div class="hero__actions">
-        <el-button type="primary" class="hero__btn" @click="scrollToTools">开始使用 ↓</el-button>
+      <div class="hero-search" role="search">
+        <div class="search-label">
+          <span>想做什么？</span>
+          <span class="search-meta">{{ totalCountText }}</span>
+        </div>
+        <label class="search-box">
+          <el-icon :size="18"><Search /></el-icon>
+          <input
+            ref="searchInput"
+            v-model="keyword"
+            type="text"
+            placeholder="搜索工具名称或用途…"
+            autocomplete="off"
+            aria-label="搜索工具名称或用途"
+          />
+          <kbd>/</kbd>
+        </label>
+        <div class="quick">
+          <button v-for="q in QUICK_SEARCHES" :key="q.q" type="button" @click="applyQuick(q.q)">
+            {{ q.label }}
+          </button>
+        </div>
       </div>
     </section>
 
-    <!-- ===== 2. 使用指引：横向三步，窄屏竖排 ===== -->
-    <section class="guide">
-      <h2 class="section-title">三步拿到结果</h2>
-      <ol class="guide__steps">
-        <li v-for="(step, index) in GUIDE_STEPS" :key="step.title" class="guide__step">
-          <span class="guide__index">{{ index + 1 }}</span>
-          <div class="guide__body">
-            <h3 class="guide__name">{{ step.title }}</h3>
-            <p class="guide__desc">{{ step.desc }}</p>
-          </div>
-        </li>
-      </ol>
-    </section>
-
-    <!-- ===== 3. 工具索引 ===== -->
-    <section id="tools" ref="toolsSection" class="tools">
-      <div class="tools__head">
-        <h2 class="section-title">工具索引</h2>
-        <span class="tools__count">{{ filteredTools.length }} 个工具</span>
-      </div>
-
-      <!-- 搜索框：pill，本地过滤 -->
-      <div class="search">
-        <input
-          v-model="keyword"
-          class="search__input"
-          type="search"
-          placeholder="搜索工具名称或用途…"
-          aria-label="搜索工具名称或用途"
-        />
-      </div>
-
-      <!-- 分类 chips（可用性的三档筛选已取消：改由下面两个固定分区承担） -->
-      <div class="filter-row">
-        <span class="filter-row__label">分类</span>
-        <div class="chips" role="group" aria-label="工具分类">
+    <!-- ===== 2. 工具索引 ===== -->
+    <section id="tools" class="tools" aria-labelledby="toolsTitle">
+      <div class="section-head">
+        <div class="section-title">
+          <h2 id="toolsTitle">工具索引</h2>
+          <span class="count">{{ sortedTools.length }} 个工具</span>
+        </div>
+        <div class="chips" role="tablist" aria-label="工具分类">
           <button
             v-for="item in CATEGORIES"
             :key="item.key"
             type="button"
             class="chip"
-            :class="{ 'chip--active': category === item.key }"
-            :aria-pressed="category === item.key"
+            :class="{ 'is-active': category === item.key }"
+            role="tab"
+            :aria-selected="category === item.key ? 'true' : 'false'"
             @click="category = item.key"
           >
             {{ item.label }}
-          </button>
-        </div>
-      </div>
-
-      <!-- 最近使用：无记录时整块隐藏 -->
-      <div v-if="recentTools.length" class="recent">
-        <h3 class="recent__title">最近使用</h3>
-        <div class="recent__list">
-          <button
-            v-for="item in recentTools"
-            :key="item.route"
-            type="button"
-            class="recent__item"
-            :class="{ 'is-disabled': isRouteLocked(item.route) }"
-            :disabled="isRouteLocked(item.route)"
-            :title="isRouteLocked(item.route) ? LOCKED_HINT : undefined"
-            @click="goTool(item)"
-          >
-            {{ item.name }}
           </button>
         </div>
       </div>
@@ -422,712 +272,455 @@ onMounted(() => {
       />
 
       <!-- 加载中：骨架占位 -->
-      <div v-if="loading" class="tool-grid">
+      <div v-if="loading" class="grid">
         <el-skeleton v-for="n in 4" :key="n" class="tool-skeleton" :rows="2" animated />
       </div>
 
-      <!-- 两个固定分区：离线工具在上、在线服务在下；空区不渲染（分类 / 关键词过滤后为空也整区消失） -->
-      <template v-else-if="sections.length">
-        <section
-          v-for="section in sections"
-          :key="section.key"
-          class="tool-section"
-          :data-section="section.key"
-        >
-          <div class="tool-section__head">
-            <div class="tool-section__text">
-              <h3 class="tool-section__title">{{ section.title }}</h3>
-              <p class="tool-section__sub">{{ section.subtitle }}</p>
+      <!-- 单一网格：在线工具排前；不再区分离线 / 在线分组 -->
+      <div v-else-if="sortedTools.length" class="grid">
+        <div v-for="tool in sortedTools" :key="tool.id" class="tool-card-wrap">
+          <a
+            class="tool-card"
+            :class="{ 'is-locked': isToolLocked(tool) }"
+            :href="isToolLocked(tool) ? undefined : tool.route || '#'"
+            :aria-disabled="isToolLocked(tool) ? 'true' : undefined"
+            :title="isToolLocked(tool) ? LOCKED_HINT : undefined"
+            :data-offline="tool.offline ? '1' : '0'"
+            @click.prevent="goTool(tool)"
+          >
+            <div class="card-head">
+              <span class="icon-tile">
+                <el-icon v-if="iconComp(tool.icon)" :size="20"><component :is="iconComp(tool.icon)" /></el-icon>
+                <span v-else-if="isSvgIcon(tool.icon)" class="tool-card__svg" v-html="tool.icon"></span>
+                <span v-else class="tool-card__initial">{{ initialOf(tool.name) }}</span>
+              </span>
+              <h4>{{ tool.name }}</h4>
             </div>
-            <span class="tool-section__count">{{ section.tools.length }} 个</span>
-          </div>
-
-          <!-- 卡片网格：宽屏 4 列 / <1400 三列 / <900 两列 / <640 单列 -->
-          <div class="tool-grid">
-            <!-- 卡片：离线工具永远可点（后端挂了也能进），在线服务在后端 offline 时禁用 -->
-            <div
-              v-for="tool in section.tools"
-              :key="tool.id"
-              class="tool-card-wrap"
-            >
-              <a
-                class="tool-card"
-                :class="{ 'is-locked': isToolLocked(tool) }"
-                :href="isToolLocked(tool) ? undefined : tool.route || '#'"
-                :aria-disabled="isToolLocked(tool) ? 'true' : undefined"
-                :title="isToolLocked(tool) ? LOCKED_HINT : undefined"
-                :data-offline="tool.offline ? '1' : '0'"
-                @click.prevent="goTool(tool)"
-              >
-                <span class="tool-card__icon">
-                  <component :is="iconComp(tool.icon)" v-if="iconComp(tool.icon)" />
-                  <span v-else-if="isSvgIcon(tool.icon)" class="tool-card__svg" v-html="tool.icon"></span>
-                  <span v-else class="tool-card__initial">{{ initialOf(tool.name) }}</span>
-                </span>
-                <span class="tool-card__name">{{ tool.name }}</span>
-                <span class="tool-card__desc">{{ tool.desc || '暂无描述' }}</span>
-                <!-- 徽标：离线工具才有「离线 · 数据不上传」；在线工具平时不标注，掉线时才显示「暂不可用」 -->
-                <span
-                  v-if="badgeOf(tool)"
-                  class="tool-card__tag"
-                  :class="{ 'tool-card__tag--offline': tool.offline, 'is-locked': isToolLocked(tool) }"
-                >
-                  <span class="tool-card__dot" aria-hidden="true"></span>
-                  {{ badgeOf(tool) }}
-                </span>
-              </a>
-              <button
-                type="button"
-                class="tool-card-fav"
-                :class="{ 'is-fav': isFavorite(tool.id) }"
-                :aria-pressed="isFavorite(tool.id)"
-                :aria-label="(isFavorite(tool.id) ? '取消收藏 ' : '收藏 ') + tool.name"
-                :title="isFavorite(tool.id) ? '取消收藏' : '收藏'"
-                :disabled="pendingId === Number(tool.id)"
-                :data-testid="'tool-fav-' + tool.id"
-                @click.stop="toggleFavorite(tool)"
-              >
-                <el-icon :size="16"><StarFilled v-if="isFavorite(tool.id)" /><Star v-else /></el-icon>
-              </button>
-            </div>
-          </div>
-        </section>
-      </template>
+            <p class="desc">{{ tool.desc || '暂无描述' }}</p>
+          </a>
+          <button
+            type="button"
+            class="star"
+            :class="{ 'is-fav': isFavorite(tool.id) }"
+            :aria-pressed="isFavorite(tool.id)"
+            :aria-label="(isFavorite(tool.id) ? '取消收藏 ' : '收藏 ') + tool.name"
+            :title="isFavorite(tool.id) ? '取消收藏' : '收藏'"
+            :disabled="pendingId === Number(tool.id)"
+            :data-testid="'tool-fav-' + tool.id"
+            @click.stop="toggleFavorite(tool)"
+          >
+            <el-icon :size="17"><StarFilled v-if="isFavorite(tool.id)" /><Star v-else /></el-icon>
+          </button>
+        </div>
+      </div>
 
       <!-- 无匹配：空态 -->
-      <p v-else class="tools__empty">没有匹配的工具，换个关键词或分类试试</p>
+      <div v-else class="empty">没有找到匹配的工具，换个关键词，或切回「全部」分类。</div>
     </section>
 
-    <!-- ===== 4. 页内页脚说明 ===== -->
-    <footer class="home-foot">
-      <p class="home-foot__line">所有工具在浏览器本地运行，不上传任何数据</p>
-      <p class="home-foot__meta">
-        {{ APP_INFO.copyright }}
-        <template v-if="APP_INFO.github">
-          ·
-          <a
-            class="home-foot__link"
-            :href="APP_INFO.github"
-            target="_blank"
-            rel="noopener noreferrer"
-          >GitHub ↗</a>
-        </template>
-      </p>
+    <!-- ===== 3. 页内页脚 ===== -->
+    <footer class="page-foot">
+      <span>{{ APP_INFO.copyright }}</span>
+      <a
+        v-if="APP_INFO.github"
+        class="page-foot__link"
+        :href="APP_INFO.github"
+        target="_blank"
+        rel="noopener noreferrer"
+      >GitHub ↗</a>
     </footer>
   </div>
 </template>
 
 <style scoped lang="scss">
-/* 页面容器：左右留白由 AppShell 的 --qt-shell-pad 提供（不要再用 .qt-container，否则留白叠加成 44px） */
-/* 布局：整页做纵向 flex，页脚用 margin-top:auto 顶到内容区底部；内容超一屏时 min-height 被自然撑高，页脚回到内容末尾 */
+/* 布局：AppShell 的 .qt-shell__main 已给左右留白（--qt-shell-pad）与上 16 下 16；
+   这里补上 8 / 36 后，实际留白 = 上 24、下 52、左右 clamp(20px,2.2vw,40px)，与预览一致。
+   宽屏封顶 1400px（1920 视口下内容宽 1400，居中）。 */
 .home-page {
   display: flex;
   flex-direction: column;
-  /* 内容不足一屏时撑满内容区：视口高 − 移动端 sticky 顶栏（--qt-topbar-h，桌面未定义即 0）− 外壳上内边距。
-     外壳下内边距不在 min-height 里扣，由下面的负 margin-bottom 抵消（否则会重复扣一次，底部多出 16px）。
-     注意：--qt-shell-pad 由 variables.scss（桌面 28px）与 AppShell 移动端（16px）下发，本页只读不写死；
-     若另一侧把外壳内边距再改一档，这里会自动跟随，不需要同步改本文件。 */
-  /* 用 dvh（可视视口高）而不是 vh：手机上地址栏展开时 100vh 会大于可视高，
-     页脚会被顶出屏幕。先给 100vh 作老浏览器兜底，再用 100dvh 覆盖。 */
-  min-height: calc(100vh - var(--qt-topbar-h, 0px) - var(--qt-shell-pad, 16px));
-  min-height: calc(100dvh - var(--qt-topbar-h, 0px) - var(--qt-shell-pad, 16px));
-  /* 抵消 AppShell .qt-shell__main 的 padding-bottom: var(--qt-space-4)，让末行文字贴住页面底边 */
-  margin-bottom: calc(-1 * var(--qt-space-4, 16px));
-  padding-top: 24px;
-  /* 本页不再叠加底部内边距，贴边留给上面的负 margin 处理 */
-  padding-bottom: 0;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding-top: 8px;
+  padding-bottom: 36px;
   color: var(--qt-text-primary);
 }
 
-/* 三块内容区固定自身高度、不参与 flex 分配，剩余空间全部由页脚的 margin-top:auto 吃掉 */
-.hero,
-.guide,
-.tools {
-  flex: 0 0 auto;
-}
-
-/* 区块标题统一阶梯 */
-.section-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--qt-text-primary);
-}
-
-/* ---------- 1. Hero ---------- */
+/* ===== Hero ===== */
 .hero {
-  /* 垂直内边距收紧到 24px：让工具索引标题在首屏下半部就能露出，锚点滚动才有意义 */
-  padding: 24px 28px;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 440px);
+  gap: 28px;
+  align-items: center;
+  padding: 26px 30px;
   border: 1px solid var(--qt-border);
-  border-radius: 12px;
-  background-color: var(--qt-bg-card);
-  text-align: center;
-
-  /* 标题行：图标 + 站点名同一条基线居中；间距用 token */
-  &__brand {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--qt-space-3);
-    margin: 0 0 10px;
-  }
-
-  /* 与左栏 Logo 同源的一枚图标（24 网格放大到 44px，线宽等比压到 1.7 才不会显粗） */
-  &__logo {
-    flex: 0 0 auto;
-    display: block;
-    width: 44px;
-    height: 44px;
-    color: var(--qt-primary);
-  }
-
-  &__title {
-    /* P5.42：显式兜底 —— 令牌缺失时仍然先尝试得意黑，不会静默退回系统栈 */
-    font-family: var(--qt-font-display, "SmileySans", sans-serif);
-    /* 子集是单份静态字形（@font-face 声明 100–900）：锁死合成，杜绝浏览器用假粗把斜切糊成「普通粗体」 */
-    font-synthesis: none;
-    margin: 0;
-    font-size: 44px;
-    font-weight: 600;
-    line-height: 1.25;
-    color: var(--qt-text-primary);
-  }
-
-  &__subtitle {
-    max-width: 560px;
-    margin: 0 auto 16px;
-    font-size: 14px;
-    color: var(--qt-text-secondary);
-  }
-
-  &__badges {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin: 0 0 18px;
-    padding: 0;
-    list-style: none;
-  }
-
-  &__badge {
-    padding: 4px 12px;
-    border: 1px solid var(--qt-border);
-    border-radius: 999px;
-    background-color: var(--qt-bg-page);
-    font-size: 12px;
-    color: var(--qt-text-secondary);
-  }
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 12px;
-  }
-
-  &__btn {
-    min-width: 120px;
-    border-radius: 10px;
-
-    /* 间距交给 flex gap，抵消 Element Plus 相邻按钮的左边距 */
-    & + & {
-      margin-left: 0;
-    }
-  }
+  border-radius: var(--qt-radius-xl);
+  background: radial-gradient(120% 170% at 0% 0%, var(--qt-primary-soft) 0%, transparent 54%),
+    var(--qt-bg-card);
+  box-shadow: var(--qt-shadow-card);
 }
-
-/* ---------- 2. 使用指引 ---------- */
-.guide {
-  margin-top: 24px;
-
-  &__steps {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    margin: 14px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  &__step {
-    display: flex;
-    gap: 12px;
-    padding: 14px 16px;
-    border: 1px solid var(--qt-border);
-    border-radius: 10px;
-    background-color: var(--qt-bg-card);
-  }
-
-  &__index {
-    flex: none;
-    width: 22px;
-    height: 22px;
-    margin-top: 1px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--qt-primary);
-    border-radius: 999px;
-    font-size: 12px;
-    color: var(--qt-primary);
-  }
-
-  &__body {
-    min-width: 0;
-  }
-
-  &__name {
-    margin: 0 0 2px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--qt-text-primary);
-  }
-
-  &__desc {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.55;
-    color: var(--qt-text-secondary);
-  }
+.display {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-family: var(--qt-font-display);
+  font-size: 46px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 1px;
 }
-
-/* ---------- 3. 工具索引 ---------- */
-.tools {
-  margin-top: 30px;
-  /* 与页脚的最小呼吸间距：页脚 margin-top:auto 在内容超一屏时归零，靠这条保证不贴死卡片 */
-  margin-bottom: var(--qt-space-4, 16px);
-  /* 退路：锚点 / scrollIntoView 场景下同样让开移动端 sticky 顶栏（--qt-topbar-h 由 AppShell 下发，桌面未定义即 0） */
-  scroll-margin-top: calc(var(--qt-topbar-h, 0px) + 16px);
-
-  &__head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  &__count {
-    font-size: 12px;
-    color: var(--qt-text-secondary);
-  }
-
-  &__alert {
-    margin-top: 16px;
-  }
-
-  &__empty {
-    margin: 24px 0 0;
-    font-size: 13px;
-    color: var(--qt-text-secondary);
-    text-align: center;
-  }
+.display-mark {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: var(--qt-primary);
 }
-
-/* 搜索框：圆角 pill */
-.search {
-  margin-top: 14px;
-
-  &__input {
-    width: 100%;
-    height: 40px;
-    padding: 0 16px;
-    border: 1px solid var(--qt-border);
-    border-radius: 999px;
-    background-color: var(--qt-bg-card);
-    font-size: 14px;
-    color: var(--qt-text-primary);
-    outline: none;
-    box-sizing: border-box;
-    appearance: none;
-    -webkit-appearance: none;
-    transition: border-color 0.2s;
-
-    &::placeholder {
-      color: var(--qt-text-secondary);
-    }
-
-    &:focus {
-      border-color: var(--qt-primary);
-    }
-  }
+.hero-search {
+  padding: 15px 16px 13px;
+  border-radius: var(--qt-radius-lg);
+  background: var(--qt-bg-subtle);
+  border: 1px solid var(--qt-border);
 }
-
-/* 筛选行（P5.77）：左侧 12px 小标签 + 右侧 chips，可用性与分类各一行 */
-.filter-row {
+.search-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--qt-text-secondary);
+}
+.search-meta {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--qt-text-tertiary);
+  white-space: nowrap;
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 12px 0 14px;
+  background: var(--qt-bg-card);
+  border: 1px solid var(--qt-border-strong);
+  border-radius: var(--qt-radius-md);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  cursor: text;
+}
+.search-box:focus-within {
+  border-color: var(--qt-primary);
+  box-shadow: 0 0 0 3px var(--qt-focus);
+}
+.search-box :deep(.el-icon) {
+  flex: none;
+  color: var(--qt-text-tertiary);
+}
+.search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--qt-text-primary);
+  font: inherit;
+  font-size: 14px;
+}
+.search-box input::placeholder {
+  color: var(--qt-text-tertiary);
+}
+.search-box kbd {
+  flex: none;
+  font-family: var(--qt-font-sans);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--qt-text-tertiary);
+  padding: 4px 7px;
+  border: 1px solid var(--qt-border-strong);
+  border-radius: 6px;
+  background: var(--qt-bg-subtle);
+}
+.quick {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-
-  &__label {
-    flex: none;
-    font-size: 12px;
-    color: var(--qt-text-tertiary, var(--qt-text-secondary));
-  }
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--qt-text-tertiary);
+}
+.quick button {
+  padding: 3px 10px;
+  border-radius: var(--qt-radius-pill);
+  border: 1px solid var(--qt-border);
+  background: transparent;
+  color: var(--qt-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+.quick button:hover {
+  border-color: var(--qt-border-strong);
+  color: var(--qt-text-primary);
+  background: var(--qt-bg-card);
 }
 
-/* 分类 chips */
+/* ===== 工具索引 ===== */
+.tools {
+  margin-top: 24px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+.section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.section-title h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+.count {
+  font-size: 12.5px;
+  color: var(--qt-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
-
 .chip {
-  padding: 6px 14px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-bg-card);
   border: 1px solid var(--qt-border);
-  border-radius: 999px;
-  background-color: var(--qt-bg-card);
-  font-size: 13px;
   color: var(--qt-text-secondary);
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
-  transition: color 0.2s, border-color 0.2s, background-color 0.2s;
-
-  &:hover {
-    background-color: var(--qt-bg-hover);
-  }
-
-  &--active {
-    border-color: var(--qt-primary);
-    background-color: var(--qt-bg-hover);
-    color: var(--qt-primary);
-  }
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.chip:hover {
+  color: var(--qt-text-primary);
+  border-color: var(--qt-border-strong);
+}
+.chip.is-active {
+  background: var(--qt-text-primary);
+  border-color: transparent;
+  color: var(--qt-bg-page);
+  font-weight: 600;
 }
 
-/* 最近使用 */
-.recent {
-  margin-top: 20px;
-
-  &__title {
-    margin: 0 0 8px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--qt-text-secondary);
-  }
-
-  &__list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  &__item {
-    max-width: 220px;
-    padding: 5px 12px;
-    overflow: hidden;
-    border: 1px solid var(--qt-border);
-    border-radius: 8px;
-    background-color: var(--qt-bg-card);
-    font-size: 13px;
-    color: var(--qt-text-primary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color 0.2s, border-color 0.2s;
-
-    &:hover {
-      border-color: var(--qt-primary);
-      color: var(--qt-primary);
-    }
-
-    /* 后端不可用时的在线服务入口：灰掉、点不动 */
-    &.is-disabled {
-      color: var(--qt-text-tertiary);
-      cursor: not-allowed;
-
-      &:hover {
-        border-color: var(--qt-border);
-        color: var(--qt-text-tertiary);
-      }
-    }
-  }
-}
-
-/* ---------- 分区（P5.77 二期）：离线工具在上、在线服务在下 ---------- */
-.tool-section {
-  margin-top: 18px;
-
-  /* 两区之间留一条分隔线：一眼能看出「离线一组、在线一组」 */
-  & + & {
-    margin-top: 22px;
-    padding-top: 18px;
-    border-top: 1px solid var(--qt-border);
-  }
-
-  &__head {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  &__title {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--qt-text-primary);
-  }
-
-  &__sub {
-    margin: 4px 0 0;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--qt-text-secondary);
-  }
-
-  &__count {
-    flex: none;
-    font-size: 12px;
-    color: var(--qt-text-secondary);
-  }
-
-  /* 分区内的网格紧跟在标题下面，不再吃全局的 18px 上间距 */
-  .tool-grid {
-    margin-top: 12px;
-  }
-}
-
-/* 卡片网格：宽屏 4 列，随宽度降级到 3 / 2 / 1 列 */
-.tool-grid {
+/* 工具卡 v3：紧凑两行——上行 图标 + 标题（星标绝对定位在右上），下行整行描述；描述强制单行省略 */
+.grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 12px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
-
-/* 骨架占位：尺寸贴近卡片，避免加载完成时布局跳动 */
-.tool-skeleton {
-  padding: 16px;
-  border: 1px solid var(--qt-border);
-  border-radius: 10px;
-  background-color: var(--qt-bg-card);
+.tools__alert {
+  margin-top: 12px;
 }
-
-/* 工具卡片：整卡可点（<a>），hover 仅抬 1px + 描边加深 */
 .tool-card-wrap {
   position: relative;
   display: flex;
   min-width: 0;
 }
-.tool-card-wrap > .tool-card {
+.tool-card {
+  position: relative;
   flex: 1 1 auto;
-  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  padding: 14px 16px;
+  background: var(--qt-bg-card);
+  border: 1px solid var(--qt-border);
+  border-radius: var(--qt-radius-lg);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.18s ease,
+    background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.tool-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--qt-border-strong);
+  background: var(--qt-bg-card-hover);
+  box-shadow: var(--qt-shadow-card-hover);
+}
+.tool-card:hover h4 {
+  color: var(--qt-primary);
+}
+.tool-card.is-locked {
+  cursor: not-allowed;
+}
+.tool-card.is-locked:hover {
+  transform: none;
+  border-color: var(--qt-border);
+  background: var(--qt-bg-card);
+  box-shadow: none;
+}
+.tool-card.is-locked .icon-tile {
+  background: var(--qt-bg-subtle);
+  color: var(--qt-text-tertiary);
+}
+.tool-card.is-locked h4,
+.tool-card.is-locked .desc {
+  color: var(--qt-text-tertiary);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
-.tool-card-fav {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
+.icon-tile {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  background: var(--qt-primary-soft);
+  color: var(--qt-primary);
+}
+.icon-tile :deep(svg) {
+  width: 20px;
+  height: 20px;
+}
+.tool-card__svg {
+  display: inline-flex;
+}
+.tool-card__initial {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+.tool-card h4 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  /* 给右上角绝对定位的星标让位：星标占右侧 12 + 28px，卡片内边距 16px → 标题右侧让出 24px */
+  padding-right: 24px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  transition: color 0.16s ease;
+}
+.tool-card .desc {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--qt-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.star {
+  position: absolute;
+  top: 18px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--qt-radius-sm);
   background: transparent;
   color: var(--qt-text-tertiary);
   cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
-.tool-card-fav:hover:not(:disabled) {
-  background: var(--qt-bg-hover);
-  color: var(--qt-warning);
+.star :deep(svg) {
+  width: 17px;
+  height: 17px;
 }
-.tool-card-fav.is-fav {
-  color: var(--qt-warning);
+.star:hover {
+  color: var(--qt-text-primary);
+  background: var(--qt-bg-subtle);
 }
-.tool-card-fav:focus-visible {
-  outline: 2px solid var(--qt-primary);
-  outline-offset: 2px;
+.star.is-fav {
+  color: var(--qt-star);
 }
-.tool-card-fav:disabled {
-  opacity: 0.5;
+.star.is-fav :deep(svg) {
+  fill: var(--qt-star);
+  stroke: var(--qt-star);
+}
+.star:disabled {
   cursor: default;
+  opacity: 0.6;
 }
-.tool-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
+.tool-skeleton {
+  padding: 14px 16px;
   border: 1px solid var(--qt-border);
-  border-radius: 10px;
-  background-color: var(--qt-bg-card);
+  border-radius: var(--qt-radius-lg);
+  background: var(--qt-bg-card);
+}
+.empty {
+  margin-top: 16px;
+  padding: 36px 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--qt-text-secondary);
+  border: 1px dashed var(--qt-border-strong);
+  border-radius: var(--qt-radius-lg);
+}
+
+/* ===== 页脚 ===== */
+.page-foot {
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--qt-border);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: var(--qt-text-tertiary);
+}
+.page-foot__link {
   color: inherit;
   text-decoration: none;
-  transition: transform 0.2s, border-color 0.2s;
-
-  &:hover {
-    border-color: var(--qt-primary);
-    transform: translateY(-1px);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--qt-primary);
-    outline-offset: 2px;
-  }
-
-  /* 在线服务 + 后端 offline：整卡灰掉、不可点；hover 也不再抬升 */
-  &.is-locked {
-    opacity: 0.6;
-    cursor: not-allowed;
-
-    &:hover {
-      border-color: var(--qt-border);
-      transform: none;
-    }
-  }
-
-  &__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    background-color: var(--qt-bg-hover);
-    color: var(--qt-primary);
-    font-size: 15px;
-    line-height: 1;
-  }
-
-  /* 图标由 v-html 注入的 SVG，带不上 scoped 属性，需要 :deep */
-  &__svg :deep(svg) {
-    width: 20px;
-    height: 20px;
-  }
-
-  &__initial {
-    font-weight: 600;
-  }
-
-  &__name {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--qt-text-primary);
-  }
-
-  /* 描述固定两行截断 */
-  &__desc {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    font-size: 13px;
-    line-height: 1.55;
-    color: var(--qt-text-secondary);
-  }
-
-  /* 徽标（P5.77）：离线 = 绿点「离线 · 数据不上传」；在线服务平时不出徽标，掉线时才是警告色「暂不可用」 */
-  &__tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    align-self: flex-start;
-    margin-top: auto;
-    padding: 2px 8px;
-    border: 1px solid var(--qt-border);
-    border-radius: 999px;
-    font-size: 11px;
-    color: var(--qt-text-secondary);
-
-    &--offline {
-      color: var(--qt-success);
-    }
-
-    /* 在线服务只在掉线时出现徽标，用警告色说明「暂不可用」 */
-    &.is-locked {
-      color: var(--qt-warning);
-    }
-  }
-
-  /* 徽标前的状态点：颜色跟随徽标文字（currentColor），不另写一套色值 */
-  &__dot {
-    flex: none;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background-color: currentColor;
-  }
+}
+.page-foot__link:hover {
+  color: var(--qt-text-primary);
 }
 
-/* ---------- 4. 页内页脚 ---------- */
-/* 定位：margin-top:auto 把页脚推到内容区底部（内容不足一屏时贴视口底；内容超一屏时自动为 0，回到内容末尾）。
-   上间距 = .tools 的 margin-bottom(16px) + 本块 padding-top(12px) = 28px，与改动前视觉一致。
-   下间距 = 0：外壳的 16px 底部内边距已由 .home-page 的负 margin-bottom 抵消。 */
-.home-foot {
-  margin-top: auto;
-  padding-top: var(--qt-space-3, 12px);
-  border-top: 1px solid var(--qt-border);
-  text-align: center;
-
-  &__line {
-    margin: 0;
-    font-size: 13px;
-    color: var(--qt-text-secondary);
-  }
-
-  &__meta {
-    margin: 6px 0 0;
-    font-size: 12px;
-    color: var(--qt-text-secondary);
-  }
-
-  /* 开源仓库链接：低调的次要色，hover 才提亮到主色 */
-  &__link {
-    color: var(--qt-text-secondary);
-    border-bottom: 1px solid var(--qt-border);
-    transition: color 0.16s, border-color 0.16s;
-
-    &:hover {
-      color: var(--qt-primary);
-      border-bottom-color: var(--qt-primary);
-    }
+/* ===== 响应式 ===== */
+@media (max-width: 1120px) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 24px;
   }
 }
-
-/* ---------- 响应式断点 ---------- */
-@media (max-width: 1399px) {
-  .tool-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 899px) {
-  .tool-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 639px) {
-  .tool-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* 使用指引：三步改竖排 */
-  .guide__steps {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
+@media (max-width: 720px) {
   .hero {
     padding: 20px 18px;
   }
-
-  .hero__brand {
-    gap: var(--qt-space-2);
-  }
-
-  .hero__logo {
-    width: 30px;
-    height: 30px;
-  }
-
-  .hero__title {
-    font-size: 34px;
+  .display {
+    font-size: 38px;
   }
 }
 </style>

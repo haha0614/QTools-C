@@ -1,20 +1,21 @@
 <!--
   ToolsPage.vue —— 「全部工具」独立页面（/tools）
-  结构：页面标题行 → sticky 筛选条（筛选开关 + 分类 chips + 排序 + 搜索）→ 工具卡片网格 → 状态区
-  外壳：全站导航与内容区留白由 AppShell 承载，本页不再套 .qt-container（否则留白叠加）。
+  结构对齐首页 v3.1：标题 + 计数 / 排序 + 搜索 → 分类 chips → 单一工具网格（在线排前，不再分在线/离线区）→ 空态
+  卡片：ToolCard.vue（与首页同一套 v3 卡片）；描述短文案与首页共用 @/utils/toolCopy
+  外壳：全站导航与内容区留白由 AppShell 承载；本页内容宽封顶 1400px 居中（与首页一致）。
   数据：onMounted 调用 @/api/tool.js 的 getToolList()（GET /toolInfo/list）；失败时提示并回退 FALLBACK_TOOLS。
   主题：颜色一律取自全局 CSS 变量（--qt-*），暗色模式由 html.dark 覆盖变量自动生效。
 -->
 <script setup>
 // ========== 依赖引入 ==========
-import { ref, computed, onMounted } from 'vue'
-import { Filter, Search } from '@element-plus/icons-vue' // QTools-C 未装自动导入，图标显式引入
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { Search } from '@element-plus/icons-vue' // QTools-C 未装自动导入，图标显式引入
 import { getToolList } from '@/api/tool.js' // GET /toolInfo/list，返回工具数组
 import ToolCard from '@/components/ToolCard.vue'
-// P5.77：离线 / 在线分区（与首页同一套文案与判定）
-import { isOfflineTool, splitToolsBySection } from '@/utils/serviceCatalog'
+import { isOfflineTool } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolFavorites } from '@/composables/useToolFavorites'
+import { shortToolDesc } from '@/utils/toolCopy' // 首页 / 全部工具页共用的短描述
 
 // ========== 常量 ==========
 // 分类 chips：key 与 normalizeTool 计算出的 category 对应
@@ -28,112 +29,51 @@ const CATEGORIES = [
   { key: 'media', label: '媒体' }
 ]
 
-// 排序选项：默认「最近添加」（后端自增主键近似添加时间），可切到按名称
+// 排序选项：默认与首页一致（在线工具排前），另可按最近添加 / 名称
 const SORT_OPTIONS = [
+  { key: 'default', label: '默认排序' },
   { key: 'recent', label: '最近添加' },
   { key: 'name', label: '名称' }
 ]
 
-// 后端 tool_info 暂无分类字段，与首页保持同一口径：先按工具 id 硬编码映射
-//（1/2 → 文本、3 → 安全）；后端补上 category 字段后改为直接读 item.category 即可删掉本表。
-const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media' }
+// 后端分类别名 → chips 的 key（每日大赛后端给的是 video，归到 媒体）
+const CATEGORY_ALIAS = { video: 'media' }
+
+// 后端旧数据没有分类字段时按工具 id 兜底映射
+const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media', 10: 'media' }
 
 // 内置兜底数据：接口不可用时使用，id 与后端 tool_info 对齐以便沿用 id → 分类映射
 const FALLBACK_TOOLS = [
-  {
-    id: 1,
-    toolName: 'JSON格式化工具',
-    toolDesc: 'JSON格式化、压缩、语法校验',
-    toolRoute: '/tool/json',
-    icon: 'Document',
-    category: 'text',
-    sort: 1
-  },
-  {
-    id: 2,
-    toolName: '文本字数统计',
-    toolDesc: '统计汉字、字符、行数，可清除空格',
-    toolRoute: '/tool/text-count',
-    icon: 'EditPen',
-    category: 'text',
-    sort: 2
-  },
-  {
-    id: 3,
-    toolName: '随机密码生成',
-    toolDesc: '自定义长度，支持大小写、数字、符号',
-    toolRoute: '/tool/pwd-gen',
-    icon: 'Key',
-    category: 'security',
-    sort: 3
-  },
-
-  {
-    id: 5,
-    toolName: '时间戳转换',
-    toolDesc: 'Unix 时间戳与日期互转，支持时区与偏移量',
-    toolRoute: '/tool/timestamp',
-    icon: 'Clock',
-    category: 'encode',
-    sort: 5
-  },
-  {
-    id: 6,
-    toolName: 'Base64 / URL 编解码',
-    toolDesc: 'Base64、URL、HTML 实体互转，支持文件与图片',
-    toolRoute: '/tool/codec',
-    icon: 'Switch',
-    category: 'encode',
-    sort: 6
-  },
-  {
-    id: 7,
-    toolName: '正则测试',
-    toolDesc: '实时匹配高亮、捕获组与替换预览',
-    toolRoute: '/tool/regex',
-    icon: 'Search',
-    category: 'dev',
-    sort: 7
-  },
-  {
-    id: 8,
-    toolName: 'Cron 表达式解析',
-    toolDesc: '看懂 5 字段 cron，推演接下来几次执行时间',
-    toolRoute: '/tool/cron',
-    icon: 'Timer',
-    category: 'dev',
-    sort: 8
-  },
-  {
-    id: 9,
-    toolName: '抖音去水印',
-    toolDesc: '粘贴抖音分享链接，取回无水印原片直链',
-    toolRoute: '/tool/watermark',
-    icon: 'Download',
-    category: 'media',
-    sort: 9
-  }
+  { id: 1, toolName: 'JSON格式化工具', toolDesc: 'JSON格式化、压缩、语法校验', toolRoute: '/tool/json', icon: 'Document', category: 'text', sort: 1 },
+  { id: 2, toolName: '文本字数统计', toolDesc: '统计汉字、字符、行数，可清除空格', toolRoute: '/tool/text-count', icon: 'EditPen', category: 'text', sort: 2 },
+  { id: 3, toolName: '随机密码生成', toolDesc: '自定义长度，支持大小写数字符号', toolRoute: '/tool/pwd-gen', icon: 'Key', category: 'security', sort: 3 },
+  { id: 5, toolName: '时间戳转换', toolDesc: 'Unix 时间戳与日期双向转换', toolRoute: '/tool/timestamp', icon: 'Clock', category: 'encode', sort: 5 },
+  { id: 6, toolName: 'Base64 / URL 编解码', toolDesc: 'Base64、URL、HTML 实体互转', toolRoute: '/tool/codec', icon: 'Switch', category: 'encode', sort: 6 },
+  { id: 7, toolName: '正则测试', toolDesc: '实时匹配高亮、捕获组与替换预览', toolRoute: '/tool/regex', icon: 'Search', category: 'dev', sort: 7 },
+  { id: 8, toolName: 'Cron 表达式解析', toolDesc: '看懂 5 字段 cron 与执行时间', toolRoute: '/tool/cron', icon: 'Timer', category: 'dev', sort: 8 },
+  { id: 9, toolName: '抖音去水印', toolDesc: '粘贴抖音链接，取回无水印原片', toolRoute: '/tool/watermark', icon: 'Download', category: 'media', sort: 9 },
+  { id: 10, toolName: '每日大赛', toolDesc: '去广告，按分类与标签浏览内容', toolRoute: '/tool/mrds', icon: 'VideoPlay', category: 'media', sort: 10 }
 ]
 
 // ========== 响应式状态 ==========
-const toolList = ref([]) // 归一化后的列表：{ id, name, desc, route, icon, sort, external, category }
+const toolList = ref([]) // 归一化后的列表：{ id, name, desc, route, icon, sort, external, category, offline }
 const loading = ref(true) // 加载中：渲染骨架占位
 const loadError = ref(false) // 加载失败：渲染提示条
-// 后端可用性单例：offline 时在线服务卡片由 ToolCard 自己禁用
+// 后端可用性单例：offline 时在线服务卡片由 ToolCard 禁用（界面不再显示离线/在线标注）
 const { isOffline: backendOffline } = useBackendHealth()
 const { loadToolFavorites } = useToolFavorites()
 const keyword = ref('') // 搜索关键词
 const category = ref('all') // 当前分类
-const sortBy = ref('recent') // 当前排序
-const chipsOpen = ref(false) // 窄屏下分类行是否展开（筛选按钮控制）
+const sortBy = ref('default') // 当前排序
+const searchInput = ref(null) // 搜索输入框（/ 聚焦、Esc 清空）
 
 // ========== 字段映射 ==========
 // 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
-// 分类来源：优先用后端字段；否则按 id 映射
+// 分类来源：优先用后端字段（video 归到 media）；否则按 id 映射
 const resolveCategory = (item) => {
-  if (item.category) return item.category
+  if (item.category) return CATEGORY_ALIAS[item.category] || item.category
   const byId = CATEGORY_BY_ID[item.id]
   if (byId) return byId
   return 'other'
@@ -143,13 +83,14 @@ const resolveCategory = (item) => {
 const normalizeTool = (item) => ({
   id: item.id,
   name: item.toolName,
-  desc: item.toolDesc,
+  // 展示用短描述（与首页同一份映射）；未收录的路由回落后端 toolDesc
+  desc: shortToolDesc(item.toolRoute, item.toolDesc),
   route: item.toolRoute,
   icon: item.icon,
   sort: item.sort,
   external: !!item.external || isStaticRoute(item.toolRoute),
   category: resolveCategory(item),
-  // 离线可用 = 路由命中前端白名单（纯浏览器运算，后端挂掉也能用）
+  // 离线可用 = 路由命中前端白名单（纯浏览器运算）；只用于排序与锁定判断，不在界面展示
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
@@ -192,10 +133,18 @@ const filteredTools = computed(() => {
     )
   })
 
-  return list.sort((a, b) =>
-    sortBy.value === 'name'
-      ? String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN')
-      : (b.id || 0) - (a.id || 0)
+  if (sortBy.value === 'name') {
+    return list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN'))
+  }
+  if (sortBy.value === 'recent') {
+    return list.sort((a, b) => (b.id || 0) - (a.id || 0))
+  }
+  // 默认排序与首页一致：在线工具排前，同组内按 sort 升序
+  return list.sort(
+    (a, b) =>
+      Number(a.offline) - Number(b.offline) ||
+      (a.sort || 0) - (b.sort || 0) ||
+      (a.id || 0) - (b.id || 0)
   )
 })
 
@@ -203,81 +152,83 @@ const filteredTools = computed(() => {
 const countText = computed(() =>
   isFiltering.value
     ? `${filteredTools.value.length} / ${toolList.value.length} 个工具`
-    : `共 ${toolList.value.length} 个工具`
+    : `${toolList.value.length} 个工具`
 )
-
-// 两个固定分区：离线工具在前、在线服务在后；空区不渲染（与首页同一函数，文案不各写一套）
-const sections = computed(() => splitToolsBySection(filteredTools.value))
 
 const resetFilters = () => {
   keyword.value = ''
   category.value = 'all'
 }
 
+// 与首页一致的键盘快捷：/ 聚焦搜索，Esc 清空并失焦
+const onGlobalKeydown = (e) => {
+  const el = e.target
+  const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+  if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault()
+    if (searchInput.value) searchInput.value.focus()
+    return
+  }
+  if (e.key === 'Escape' && document.activeElement === searchInput.value) {
+    keyword.value = ''
+    if (searchInput.value) searchInput.value.blur()
+  }
+}
+
 onMounted(() => {
   fetchTools()
   loadToolFavorites()
+  document.addEventListener('keydown', onGlobalKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
 
 <template>
   <div class="tools-page">
-    <!-- ===== 1. 标题行 ===== -->
-    <div class="page-head">
-      <h1 class="page-head__title">全部工具</h1>
-      <span class="page-head__count">{{ countText }}</span>
-    </div>
-
-    <!-- ===== 2. sticky 筛选条：左筛选开关 / 中分类 chips / 右排序 + 搜索 ===== -->
-    <div class="filter-bar">
-      <button
-        type="button"
-        class="filter-bar__toggle"
-        :aria-expanded="chipsOpen"
-        aria-controls="tools-chips"
-        @click="chipsOpen = !chipsOpen"
-      >
-        <el-icon class="filter-bar__toggle-icon"><Filter /></el-icon>
-        <span>筛选</span>
-      </button>
-
-      <!-- 分类 chips：宽屏常驻；窄屏由上面的开关控制展开 -->
-      <div id="tools-chips" class="filter-bar__chips" :class="{ 'is-open': chipsOpen }" role="group" aria-label="工具分类">
-        <button
-          v-for="item in CATEGORIES"
-          :key="item.key"
-          type="button"
-          class="chip"
-          :class="{ 'chip--active': category === item.key }"
-          :aria-pressed="category === item.key"
-          @click="category = item.key"
-        >
-          {{ item.label }}
-        </button>
+    <!-- ===== 1. 标题行 + 排序 / 搜索 ===== -->
+    <div class="section-head">
+      <div class="section-title">
+        <h1>全部工具</h1>
+        <span class="count">{{ countText }}</span>
       </div>
-
-      <div class="filter-bar__actions">
+      <div class="controls">
         <label class="sort">
-          <span class="sort__label">排序</span>
           <select v-model="sortBy" class="sort__select" aria-label="排序方式">
             <option v-for="item in SORT_OPTIONS" :key="item.key" :value="item.key">{{ item.label }}</option>
           </select>
         </label>
-
-        <div class="search">
-          <el-icon class="search__icon"><Search /></el-icon>
+        <label class="search-box">
+          <el-icon :size="15"><Search /></el-icon>
           <input
+            ref="searchInput"
             v-model="keyword"
-            class="search__input"
             type="search"
-            placeholder="搜索工具…"
+            placeholder="搜索工具名称或用途…"
             aria-label="搜索工具名称或用途"
+            autocomplete="off"
           />
-        </div>
+        </label>
       </div>
     </div>
 
-    <!-- 接口失败提示：下方仍渲染兜底数据；后端整体 offline 时不重复刷这条（顶部提示条已说明） -->
+    <!-- ===== 2. 分类 chips（与首页同款，窄屏自动换行） ===== -->
+    <div class="chips" role="group" aria-label="工具分类">
+      <button
+        v-for="item in CATEGORIES"
+        :key="item.key"
+        type="button"
+        class="chip"
+        :class="{ 'is-active': category === item.key }"
+        :aria-pressed="category === item.key"
+        @click="category = item.key"
+      >
+        {{ item.label }}
+      </button>
+    </div>
+
+    <!-- 接口失败提示：下方仍渲染兜底；后端整体 offline 时不重复刷这条（顶部提示条已说明） -->
     <el-alert
       v-if="loadError && !backendOffline"
       class="tools-page__alert"
@@ -288,388 +239,226 @@ onMounted(() => {
     />
 
     <!-- ===== 3. 加载骨架 ===== -->
-    <div v-if="loading" class="tool-grid">
+    <div v-if="loading" class="grid">
       <el-skeleton v-for="n in 4" :key="n" class="tool-skeleton" :rows="2" animated />
     </div>
 
-    <!-- ===== 4. 两个固定分区：离线工具在上、在线服务在下（空区不渲染） ===== -->
-    <template v-else-if="sections.length">
-      <section
-        v-for="section in sections"
-        :key="section.key"
-        class="tool-section"
-        :data-section="section.key"
-      >
-        <div class="tool-section__head">
-          <div class="tool-section__text">
-            <h3 class="tool-section__title">{{ section.title }}</h3>
-            <p class="tool-section__sub">{{ section.subtitle }}</p>
-          </div>
-          <span class="tool-section__count">{{ section.tools.length }} 个</span>
-        </div>
-
-        <div class="tool-grid">
-          <ToolCard v-for="tool in section.tools" :key="tool.id" :tool="tool" />
-        </div>
-      </section>
-    </template>
+    <!-- ===== 4. 单一网格：在线工具排前，不再分在线 / 离线区 ===== -->
+    <div v-else-if="filteredTools.length" class="grid">
+      <ToolCard v-for="tool in filteredTools" :key="tool.id" :tool="tool" />
+    </div>
 
     <!-- ===== 5. 空态 ===== -->
-    <div v-else class="state">
-      <p class="state__text">没有匹配的工具，换个关键词或分类试试</p>
-      <button type="button" class="state__btn" @click="resetFilters">清除筛选</button>
+    <div v-else class="empty">
+      <p class="empty__text">没有找到匹配的工具，换个关键词，或切回「全部」分类。</p>
+      <button type="button" class="empty__btn" @click="resetFilters">清除筛选</button>
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-/* 页面容器：左右留白由 AppShell 的 --qt-shell-pad 提供 */
+/* 页面容器：与首页一致——宽屏封顶 1400px 居中；左右留白由 AppShell 的 --qt-shell-pad 提供 */
 .tools-page {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
   padding-top: 8px;
-  padding-bottom: 48px;
+  padding-bottom: 36px;
   color: var(--qt-text-primary);
 }
 
-/* ---------- 1. 标题行 ---------- */
-.page-head {
+/* ===== 1. 标题行 ===== */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+.section-title {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-
-  &__title {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-    color: var(--qt-text-primary);
-  }
-
-  &__count {
-    font-size: 12px;
-    color: var(--qt-text-secondary);
-  }
+  gap: 10px;
 }
-
-/* ---------- 2. sticky 筛选条 ---------- */
-/* 左右用负外边距抵消 AppShell 的内容留白，让模糊底铺满内容区边缘 */
-.filter-bar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+.section-title h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+.count {
+  font-size: 12.5px;
+  color: var(--qt-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--qt-space-3, 12px);
-  margin: 0 calc(-1 * var(--qt-shell-pad, 28px));
-  padding: 10px var(--qt-shell-pad, 28px);
-  border-bottom: 1px solid var(--qt-border);
-  /* 半透明底：先给不透明兜底，再叠 color-mix 半透明（旧浏览器忽略第二条声明） */
-  background-color: var(--qt-bg-page);
-  background-color: color-mix(in srgb, var(--qt-bg-page) 84%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-
-  /* 筛选开关：当前只负责窄屏展开/收起分类行 */
-  &__toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    padding: 6px 12px;
-    border: 1px solid var(--qt-border);
-    border-radius: 999px;
-    background-color: var(--qt-bg-card);
-    font-size: 13px;
-    color: var(--qt-text-secondary);
-    cursor: pointer;
-    transition: color 0.2s, border-color 0.2s, background-color 0.2s;
-
-    &:hover,
-    &[aria-expanded='true'] {
-      border-color: var(--qt-primary);
-      color: var(--qt-primary);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--qt-primary);
-      outline-offset: 2px;
-    }
-  }
-
-  &__toggle-icon {
-    font-size: 14px;
-  }
-
-  &__chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
-  }
+  gap: 8px;
+  margin-left: auto;
 }
 
-/* 分类 chip：选中态浅底 + 主色文字（默认选中「全部」） */
-.chip {
-  padding: 6px 14px;
-  border: 1px solid var(--qt-border);
-  border-radius: 999px;
-  background-color: var(--qt-bg-card);
-  font-size: 13px;
-  color: var(--qt-text-secondary);
-  cursor: pointer;
-  transition: color 0.2s, border-color 0.2s, background-color 0.2s;
-
-  &:hover {
-    background-color: var(--qt-bg-hover);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--qt-primary);
-    outline-offset: 2px;
-  }
-
-  &--active {
-    border-color: var(--qt-primary);
-    background-color: var(--qt-bg-hover);
-    color: var(--qt-primary);
-  }
-}
-
-/* 排序：原生 select，外观靠 CSS 收敛到 pill */
+/* 排序：与搜索框同一套边框 / 圆角 / 聚焦环 */
 .sort {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--qt-border);
-  border-radius: 999px;
-  background-color: var(--qt-bg-card);
-  font-size: 13px;
-  color: var(--qt-text-secondary);
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--qt-border-strong);
+  border-radius: var(--qt-radius-md);
+  background: var(--qt-bg-card);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
   cursor: pointer;
-
-  &__label {
-    flex: none;
-  }
-
-  &__select {
-    min-width: 84px;
-    border: 0;
-    background-color: transparent;
-    font-size: 13px;
-    color: var(--qt-text-primary);
-    cursor: pointer;
-    outline: none;
-  }
-
-  &:hover {
-    border-color: var(--qt-border-strong, var(--qt-border));
-  }
-
-  &:focus-within {
-    border-color: var(--qt-primary);
-  }
+}
+.sort:focus-within {
+  border-color: var(--qt-primary);
+  box-shadow: 0 0 0 3px var(--qt-focus);
+}
+.sort__select {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--qt-text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-/* 搜索：圆角 pill，宽度固定在 180–220px 区间 */
-.search {
-  position: relative;
+/* 搜索：对齐首页 .search-box（card 底 + border-strong + 聚焦主色环） */
+.search-box {
   display: flex;
   align-items: center;
+  gap: 8px;
+  width: 240px;
+  height: 36px;
+  padding: 0 12px 0 14px;
+  background: var(--qt-bg-card);
+  border: 1px solid var(--qt-border-strong);
+  border-radius: var(--qt-radius-md);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  cursor: text;
+}
+.search-box:focus-within {
+  border-color: var(--qt-primary);
+  box-shadow: 0 0 0 3px var(--qt-focus);
+}
+.search-box :deep(.el-icon) {
+  flex: none;
+  color: var(--qt-text-tertiary);
+}
+.search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--qt-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.search-box input::placeholder {
+  color: var(--qt-text-tertiary);
+}
 
-  &__icon {
-    position: absolute;
-    left: 12px;
-    font-size: 14px;
-    color: var(--qt-text-tertiary, var(--qt-text-secondary));
-    pointer-events: none;
-  }
-
-  &__input {
-    width: 200px;
-    max-width: 100%;
-    height: 34px;
-    padding: 0 14px 0 32px;
-    box-sizing: border-box;
-    border: 1px solid var(--qt-border);
-    border-radius: 999px;
-    background-color: var(--qt-bg-card);
-    font-size: 13px;
-    color: var(--qt-text-primary);
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    transition: border-color 0.2s;
-
-    &::placeholder {
-      color: var(--qt-text-tertiary, var(--qt-text-secondary));
-    }
-
-    &:focus {
-      border-color: var(--qt-primary);
-    }
-  }
+/* ===== 2. 分类 chips（与首页同款：选中 = 反色胶囊） ===== */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.chip {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-bg-card);
+  border: 1px solid var(--qt-border);
+  color: var(--qt-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.chip:hover {
+  color: var(--qt-text-primary);
+  border-color: var(--qt-border-strong);
+}
+.chip:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+.chip.is-active {
+  background: var(--qt-text-primary);
+  border-color: transparent;
+  color: var(--qt-bg-page);
+  font-weight: 600;
 }
 
 /* 失败提示 */
 .tools-page__alert {
+  margin-top: 12px;
+}
+
+/* ===== 3/4. 卡片网格：与首页同款 auto-fill minmax(240px, 1fr) ===== */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
   margin-top: 16px;
 }
-
-/* ---------- 4. 分区（P5.77 二期）：离线工具在上、在线服务在下 ---------- */
-.tool-section {
-  margin-top: var(--qt-space-4, 16px);
-
-  /* 两区之间一条分隔线：一眼看出「离线一组、在线一组」 */
-  & + & {
-    margin-top: 22px;
-    padding-top: 18px;
-    border-top: 1px solid var(--qt-border);
-  }
-
-  &__head {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  &__title {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--qt-text-primary);
-  }
-
-  &__sub {
-    margin: 4px 0 0;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--qt-text-secondary);
-  }
-
-  &__count {
-    flex: none;
-    font-size: 12px;
-    color: var(--qt-text-secondary);
-  }
-
-  /* 分区内的网格紧跟在标题下面 */
-  .tool-grid {
-    margin-top: 12px;
-  }
-}
-
-/* ---------- 3/4. 卡片网格：≥1400 四列，随宽度降级 3 / 2 / 1 列 ---------- */
-.tool-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--qt-space-4, 16px);
-  margin-top: var(--qt-space-4, 16px);
-}
-
-/* 骨架占位：尺寸贴近卡片，避免加载完成时布局跳动 */
 .tool-skeleton {
-  padding: 16px;
+  padding: 14px 16px;
   border: 1px solid var(--qt-border);
-  border-radius: var(--qt-radius-lg, 12px);
-  background-color: var(--qt-bg-card);
+  border-radius: var(--qt-radius-lg);
+  background: var(--qt-bg-card);
 }
 
-/* ---------- 5. 空态 ---------- */
-.state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-top: var(--qt-space-4, 16px);
-  padding: 48px 16px;
-  border: 1px dashed var(--qt-border);
-  border-radius: var(--qt-radius-lg, 12px);
-
-  &__text {
-    margin: 0;
-    font-size: 13px;
-    color: var(--qt-text-secondary);
-  }
-
-  &__btn {
-    padding: 6px 14px;
-    border: 1px solid var(--qt-primary);
-    border-radius: 999px;
-    background-color: transparent;
-    font-size: 13px;
-    color: var(--qt-primary);
-    cursor: pointer;
-    transition: background-color 0.2s;
-
-    &:hover {
-      background-color: var(--qt-bg-hover);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--qt-primary);
-      outline-offset: 2px;
-    }
-  }
+/* ===== 5. 空态（与首页同款虚线框，外加清除筛选） ===== */
+.empty {
+  margin-top: 16px;
+  padding: 36px 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--qt-text-secondary);
+  border: 1px dashed var(--qt-border-strong);
+  border-radius: var(--qt-radius-lg);
+}
+.empty__text {
+  margin: 0;
+}
+.empty__btn {
+  margin-top: 12px;
+  padding: 5px 14px;
+  border: 1px solid var(--qt-border-strong);
+  border-radius: var(--qt-radius-pill);
+  background: var(--qt-bg-card);
+  color: var(--qt-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.empty__btn:hover {
+  border-color: var(--qt-primary);
+  background: var(--qt-bg-subtle);
+}
+.empty__btn:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
 }
 
-/* ---------- 响应式断点 ---------- */
-@media (max-width: 1399px) {
-  .tool-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 899px) {
-  .tool-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 639px) {
-  .tool-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* 窄屏：分类行默认收起，点击筛选按钮展开；操作区独占一行 */
-@media (max-width: 767px) {
-  .filter-bar__chips {
-    display: none;
-    width: 100%;
-    order: 3;
-
-    &.is-open {
-      display: flex;
-    }
-  }
-
-  .filter-bar__actions {
-    order: 2;
+/* ===== 响应式 ===== */
+@media (max-width: 720px) {
+  .controls {
     width: 100%;
     margin-left: 0;
   }
-
-  .search {
-    flex: 1 1 160px;
-  }
-
-  .search__input {
-    width: 100%;
+  .search-box {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
   }
 }
 </style>
