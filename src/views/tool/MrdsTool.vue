@@ -17,8 +17,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import ToolLayout from '@/layouts/ToolLayout.vue'
 import request from '@/utils/request'
-import { fetchUserFlags, fetchUserItems, markSeen, toggleFav } from '@/utils/webUserItem'
-import { ownerHeaders } from '@/utils/webOwner'
+import { fetchUserFlags, fetchUserItems, markSeen, toggleFav, fetchViewedIds, markViewed } from '@/utils/webUserItem'
+import { ownerHeaders, hasAccountToken } from '@/utils/webOwner'
 import { currentScrollY } from '@/utils/scrollLock'
 import { MRDS_LIST_STATE_KEY, MRDS_LIST_STATE_TTL } from '@/utils/mrdsListState'
 import MrdsCalendar from './mrds/MrdsCalendar.vue'
@@ -190,29 +190,246 @@ const lastAnchor = ref(null)
 /** 回到顶部按钮：滚过一屏才出现，免得一进页面就挡内容 */
 const showTopBtn = ref(false)
 
-/** 已浏览进度竖线（2026-12-31）：内容区右侧固定竖线；视口底边扫过的比例（%）算「浏览过」——上方绿色、下方灰色 */
-const scrollLinePct = ref(0)
-const scrollLineVisible = ref(false)
-let scrollLineRaf = 0
-let scrollLineRO = null
-function updateScrollLine() {
-  scrollLineRaf = 0
-  if (typeof window === 'undefined') return
-  const el = document.documentElement
-  const total = el.scrollHeight
-  const max = total - window.innerHeight
-  scrollLineVisible.value = max > 24
-  if (max <= 0) {
-    scrollLinePct.value = 0
+/* ===== 已浏览（2026-12-31 终版）：帖子级累计停留 + 右侧按行着色 =====
+ * 用户口径：
+ *  - 底层按「帖子」记：卡片露出视口面积 ≥ 50% 才算「在视口」，按 250ms 累计可见时间；
+ *  - 单帖阈值动态 = 0.5s × 视口内帖子数 N，限幅 [1.5s, 12s]（一屏 6 条 → 3s，一屏 18 条 → 9s）；
+ *  - 累计达标 → 该帖记「已浏览」；与「看过 seen」（点开详情才标）是两套，卡片上不做任何标记；
+ *  - 持久化跟账号走：登录 → 后端 /tool/web/viewed（账号级，刷新/重启/换设备都在）；未登录 → localStorage 兜底；
+ *  - 展示：内容区右侧竖线与当前已加载列表等高（随无限加载延长）；按「行」切段，
+ *    该行已浏览帖子数 > 该行总数的一半 → 绿，否则灰；切视图 / 缩放 / 加载更多都按帖子集合重新分组现算。
+ */
+const VIEWED_KEY = 'ms.mrds.viewed'
+const VIEWED_BASE_MS = 500
+const VIEWED_MIN_MS = 1500
+const VIEWED_MAX_MS = 12000
+const VIEWED_TICK_MS = 250
+const VIEWED_VISIBLE_RATIO = 0.5
+const viewedIds = ref(new Set())
+const readLineBox = ref({ top: 0, height: 0 })
+const readSegs = ref([])
+const listWrapRef = ref(null)
+const viewedVisible = new Map()
+const viewedDwell = new Map()
+const viewedChecked = new Set()
+const viewedPendingSync = new Set()
+let viewedTickTimer = 0
+let viewedLastTick = 0
+let viewedSyncTimer = 0
+let viewedIO = null
+let readLineRO = null
+let readLineRaf = 0
+let viewedTickCount = 0
+
+function readViewedLocal() {
+  try {
+    const raw = window.localStorage.getItem(VIEWED_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    return Array.isArray(arr) ? arr.map(Number).filter((n) => Number.isFinite(n) && n > 0) : []
+  } catch (err) {
+    return []
+  }
+}
+
+/** 匿名兜底：追加写 localStorage（最多保留最近 20000 个 id） */
+function saveViewedLocal(ids) {
+  try {
+    const cur = new Set(readViewedLocal())
+    for (const raw of ids) {
+      const n = Number(raw)
+      if (Number.isFinite(n) && n > 0) cur.add(n)
+    }
+    const arr = Array.from(cur)
+    window.localStorage.setItem(VIEWED_KEY, JSON.stringify(arr.length > 20000 ? arr.slice(arr.length - 20000) : arr))
+  } catch (err) {
+    /* 隐私模式 / 存满了：忽略 */
+  }
+}
+
+function scheduleViewedSync() {
+  if (viewedSyncTimer) return
+  viewedSyncTimer = window.setTimeout(flushViewedSync, 900)
+}
+async function flushViewedSync() {
+  viewedSyncTimer = 0
+  if (!hasAccountToken() || !viewedPendingSync.size) return
+  const ids = Array.from(viewedPendingSync).slice(0, 500)
+  try {
+    await markViewed(ids)
+    for (const id of ids) viewedPendingSync.delete(id)
+  } catch (err) {
+    /* 上报失败：留着，下次再传 */
+  }
+  if (viewedPendingSync.size) scheduleViewedSync()
+}
+
+/** 本地记一批「已浏览」：登录 → 排队上报；匿名 → 写 localStorage 兜底 */
+function addViewedIds(ids) {
+  if (!ids || !ids.length) return
+  const next = new Set(viewedIds.value)
+  const added = []
+  for (const raw of ids) {
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id <= 0 || next.has(id)) continue
+    next.add(id)
+    added.push(id)
+  }
+  if (!added.length) return
+  viewedIds.value = next
+  if (hasAccountToken()) {
+    for (const id of added) viewedPendingSync.add(id)
+    scheduleViewedSync()
+  } else {
+    saveViewedLocal(added)
+  }
+  scheduleReadLine()
+}
+
+/** 登录态：向服务端查询当前已加载的帖子里哪些以前已经记过「已浏览」（按 200 个一批问） */
+async function syncViewedStatus(list) {
+  if (!hasAccountToken() || !Array.isArray(list) || !list.length) return
+  const ids = []
+  for (const r of list) {
+    const id = Number(r && r.id)
+    if (!Number.isFinite(id) || id <= 0) continue
+    if (viewedIds.value.has(id) || viewedChecked.has(id)) continue
+    viewedChecked.add(id)
+    ids.push(id)
+  }
+  if (!ids.length) return
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200)
+    try {
+      const data = unwrap(await fetchViewedIds(chunk)) || {}
+      const found = Array.isArray(data.viewed) ? data.viewed.map(Number) : []
+      if (found.length) {
+        const next = new Set(viewedIds.value)
+        let changed = false
+        for (const id of found) {
+          if (!next.has(id)) { next.add(id); changed = true }
+        }
+        if (changed) {
+          viewedIds.value = next
+          scheduleReadLine()
+        }
+      }
+    } catch (err) {
+      for (const id of chunk) viewedChecked.delete(id)
+    }
+  }
+}
+
+/** 盯当前视图里的卡片：露出面积 ≥ 50% 才算在视口。rows / 视图变化后重绑（旧卡片可能已卸载） */
+function bindViewedObserver() {
+  const wrap = listWrapRef.value
+  if (!wrap || typeof IntersectionObserver === 'undefined') return
+  if (!viewedIO) {
+    viewedIO = new IntersectionObserver((entries) => {
+      const wrap = listWrapRef.value
+      for (const en of entries) {
+        const el = en.target
+        if (!el || !el.isConnected || (wrap && !wrap.contains(el))) continue
+        const id = Number(el.getAttribute && el.getAttribute('data-post-id'))
+        if (!Number.isFinite(id) || id <= 0) continue
+        if (en.isIntersecting && en.intersectionRatio >= VIEWED_VISIBLE_RATIO) viewedVisible.set(id, en.intersectionRatio)
+        else viewedVisible.delete(id)
+      }
+    }, { threshold: [0, VIEWED_VISIBLE_RATIO, 1] })
+  }
+  viewedIO.disconnect()
+  viewedVisible.clear()
+  wrap.querySelectorAll('[data-post-id]').forEach((el) => viewedIO.observe(el))
+}
+
+/** 250ms 一跳：给视口内还没记已浏览的帖子累计可见时间，达到动态阈值就标记 */
+function viewedTick() {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const dt = Math.min(VIEWED_TICK_MS * 2, Math.max(0, now - viewedLastTick))
+  viewedLastTick = now
+  if (detail.open || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  const n = viewedVisible.size
+  if (!n) return
+  const threshold = Math.min(VIEWED_MAX_MS, Math.max(VIEWED_MIN_MS, VIEWED_BASE_MS * n))
+  const marks = []
+  for (const id of viewedVisible.keys()) {
+    if (viewedIds.value.has(id)) continue
+    const acc = (viewedDwell.get(id) || 0) + dt
+    viewedDwell.set(id, acc)
+    if (acc >= threshold) marks.push(id)
+  }
+  viewedTickCount += 1
+  window.__mrViewed = { n, threshold, viewed: viewedIds.value.size, tick: viewedTickCount }
+  if (marks.length) {
+    for (const id of marks) viewedDwell.delete(id)
+    addViewedIds(marks)
+  }
+}
+
+/** 按当前布局的「行」重新算竖线：该行已浏览占比 > 50% 绿段 */
+function scheduleReadLine() {
+  if (typeof window === 'undefined' || readLineRaf) return
+  readLineRaf = window.requestAnimationFrame(() => {
+    readLineRaf = 0
+    recalcReadLine()
+  })
+}
+function recalcReadLine() {
+  const wrap = listWrapRef.value
+  if (!wrap) {
+    readLineBox.value = { top: 0, height: 0 }
+    readSegs.value = []
     return
   }
-  const seen = Math.min(total, window.scrollY + window.innerHeight)
-  scrollLinePct.value = Math.round((seen / total) * 1000) / 10
+  const cards = Array.from(wrap.querySelectorAll('[data-post-id]'))
+  const wrapTop = wrap.getBoundingClientRect().top
+  const rows = []
+  for (const el of cards) {
+    const r = el.getBoundingClientRect()
+    if (!r.width && !r.height) continue
+    const top = r.top - wrapTop
+    const bottom = r.bottom - wrapTop
+    const id = Number(el.getAttribute('data-post-id'))
+    const seen = viewedIds.value.has(id)
+    const last = rows[rows.length - 1]
+    if (last && Math.abs(top - last.top) <= 4) {
+      last.total += 1
+      if (seen) last.viewed += 1
+      if (bottom > last.bottom) last.bottom = bottom
+    } else {
+      rows.push({ top, bottom, total: 1, viewed: seen ? 1 : 0 })
+    }
+  }
+  if (!rows.length) {
+    readLineBox.value = { top: 0, height: 0 }
+    readSegs.value = []
+    return
+  }
+  const segs = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const end = i + 1 < rows.length ? rows[i + 1].top : row.bottom
+    // 严格过半才算绿：2/6=33% 灰，3/6=50% 灰，4/6=67% 绿
+    if (row.viewed * 2 > row.total) segs.push({ top: row.top, height: Math.max(0, end - row.top) })
+  }
+  const lineTop = rows[0].top
+  const lineBottom = rows[rows.length - 1].bottom
+  readLineBox.value = { top: lineTop, height: Math.max(0, lineBottom - lineTop) }
+  readSegs.value = segs.map((s) => ({ top: s.top - lineTop, height: s.height }))
 }
-function onScrollLine() {
-  if (scrollLineRaf) return
-  scrollLineRaf = window.requestAnimationFrame(updateScrollLine)
+function onViewedResize() {
+  scheduleReadLine()
 }
+
+// rows / 视图 / 看过集合变化：重绑 observer + 重算竖线；rows 变了登录态再向服务端对一次已浏览状态
+// （用 ref 本身而不是 visibleRows 计算属性：block 在 setup 前部，取 visibleRows 会踩 TDZ）
+watch([rows, view, seenIds, userFilter], async () => {
+  await nextTick()
+  bindViewedObserver()
+  scheduleReadLine()
+}, { flush: 'post' })
+watch(rows, (list) => {
+  if (hasAccountToken()) syncViewedStatus(list)
+}, { flush: 'post' })
 
 function readView() {
   if (typeof window === 'undefined') return 'grid'
@@ -2136,13 +2353,17 @@ onMounted(async () => {
   document.documentElement.style.overflowAnchor = 'none'
   document.body.style.overflowAnchor = 'none'
   lastSeen.value = readLastSeen()
-  window.addEventListener('scroll', onScrollLine, { passive: true })
-  window.addEventListener('resize', onScrollLine)
-  if (typeof ResizeObserver !== 'undefined') {
-    scrollLineRO = new ResizeObserver(onScrollLine)
-    scrollLineRO.observe(document.body)
+  // 已浏览（2026-12-31 终版）：未登录用 localStorage 兜底；250ms 一跳给视口内帖子累计停留
+  if (!hasAccountToken()) viewedIds.value = new Set(readViewedLocal())
+  viewedLastTick = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  viewedTickTimer = window.setInterval(viewedTick, VIEWED_TICK_MS)
+  window.addEventListener('resize', onViewedResize)
+  await nextTick()
+  bindViewedObserver()
+  if (typeof ResizeObserver !== 'undefined' && listWrapRef.value) {
+    readLineRO = new ResizeObserver(scheduleReadLine)
+    readLineRO.observe(listWrapRef.value)
   }
-  onScrollLine()
   const widgetLoads = Promise.allSettled([loadFacets(), loadFeatured(), loadPinned()])
   loadUserFlags()
   window.addEventListener('scroll', onWindowScroll, { passive: true })
@@ -2270,7 +2491,7 @@ onMounted(async () => {
   else await load(true)
   autoRefresh()
   await nextTick()
-  updateScrollLine()
+  scheduleReadLine()
 
   // 从详情页返回（?focus=id）：以用户点的那一条为准，其它定位逻辑一律让路
   const focusId = Number(route.query && route.query.focus)
@@ -2303,10 +2524,14 @@ onBeforeUnmount(() => {
   if (tagSearchTimer) window.clearTimeout(tagSearchTimer)
   if (dayCountsTimer) window.clearTimeout(dayCountsTimer)
   if (dlTimer) clearInterval(dlTimer)
-  window.removeEventListener('scroll', onScrollLine)
-  window.removeEventListener('resize', onScrollLine)
-  if (scrollLineRO) { scrollLineRO.disconnect(); scrollLineRO = null }
-  if (scrollLineRaf) { window.cancelAnimationFrame(scrollLineRaf); scrollLineRaf = 0 }
+  window.removeEventListener('resize', onViewedResize)
+  if (viewedTickTimer) { window.clearInterval(viewedTickTimer); viewedTickTimer = 0 }
+  if (viewedSyncTimer) { window.clearTimeout(viewedSyncTimer); viewedSyncTimer = 0 }
+  flushViewedSync()
+  if (viewedIO) { viewedIO.disconnect(); viewedIO = null }
+  viewedVisible.clear()
+  if (readLineRO) { readLineRO.disconnect(); readLineRO = null }
+  if (readLineRaf) { window.cancelAnimationFrame(readLineRaf); readLineRaf = 0 }
   listSeq += 1
   facetsSeq += 1
   tagSearchSeq += 1
@@ -2781,6 +3006,8 @@ watch(calOpen, (open) => {
 
         <!-- 只有"一条都没有"时才用整页占位；已经有内容时加载更多/更新，
              绝不能把列表卸载掉：文档会瞬间塌陷，滚动位置被浏览器钳到顶部 -->
+        <!-- 列表内容外包一层：右侧「已浏览」竖线以它为坐标基准（绝对定位，不占布局） -->
+        <div ref="listWrapRef" class="mr-listwrap">
         <p v-if="loading && !rows.length" class="mr-state">加载中…</p>
         <div v-else-if="!rows.length && !listError" class="empty">
           <b>{{ emptyTitle }}</b>
@@ -2884,6 +3111,22 @@ watch(calOpen, (open) => {
             {{ loadingMore ? '正在加载更多…' : '加载更多（已加载 ' + rows.length + ' / 共 ' + total + ' 条）' }}
           </button>
           <span v-else class="mr-done">已全部加载（{{ total }} 条）</span>
+        </div>
+
+        <!-- 已浏览竖线（2026-12-31 终版）：与当前已加载列表等高、随无限加载延长；按行着色 —— 行内已浏览帖子 > 一半 → 绿，否则灰 -->
+        <div
+          v-if="readLineBox.height > 0"
+          class="mr-readline"
+          :style="{ top: readLineBox.top + 'px', height: readLineBox.height + 'px' }"
+          aria-hidden="true"
+        >
+          <div
+            v-for="(s, i) in readSegs"
+            :key="i"
+            class="mr-readline__seg"
+            :style="{ top: s.top + 'px', height: s.height + 'px' }"
+          ></div>
+        </div>
         </div>
       </section>
     </div>
@@ -3027,11 +3270,6 @@ watch(calOpen, (open) => {
         </div>
       </div>
     </Transition>
-
-    <!-- 已浏览进度竖线（2026-12-31）：内容区右侧固定；滚过（浏览过）的部分绿色，剩下灰色。不占位、不拦点击 -->
-    <div v-show="scrollLineVisible" class="mr-scrollline" aria-hidden="true">
-      <div class="mr-scrollline__fill" :style="{ height: scrollLinePct + '%' }"></div>
-    </div>
   </ToolLayout>
 </template>
 
@@ -3722,9 +3960,13 @@ watch(calOpen, (open) => {
 @media (max-width: 1023.98px) {
   .mr-float-stack { left: 12px; right: 12px; bottom: 12px; max-width: none; }
 }
-/* ===== 已浏览进度竖线（2026-12-31）：内容区右侧固定竖线；浏览过（滚过）的部分绿色，剩余灰色 ===== */
-.mr-scrollline { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); width: 3px; height: 44vh; border-radius: 999px; background: var(--qt-border-strong); overflow: hidden; z-index: 50; pointer-events: none; }
-.mr-scrollline__fill { position: absolute; left: 0; top: 0; width: 100%; border-radius: 999px; background: var(--qt-success); transition: height .12s linear; }
+/* ===== 已浏览竖线（2026-12-31 终版）：挂在列表容器右侧（绝对定位），与列表等高、随无限加载延长；按行染色 ===== */
+.mr-listwrap { position: relative; }
+.mr-readline { position: absolute; right: -16px; width: 3px; border-radius: 999px; background: var(--qt-border-strong); overflow: hidden; pointer-events: none; z-index: 2; }
+.mr-readline__seg { position: absolute; left: 0; width: 100%; background: var(--qt-success); }
+@media (max-width: 767.98px) {
+  .mr-readline { right: -9px; }
+}
 
 @media (max-width: 1120px) {
   .head-tools { flex: 1 1 100%; }

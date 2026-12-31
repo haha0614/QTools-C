@@ -58,3 +58,8 @@ export function ownerHeaders() {
   if (token) headers.Authorization = 'Bearer ' + token
   return headers
 }
+
+/** 当前是否是账号态（带了登录 token）：已浏览这类账号级数据只在登录时走服务端，匿名走 localStorage 兜底 */
+export function hasAccountToken() {
+  return Boolean(readToken())
+}
