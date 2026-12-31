@@ -256,6 +256,6 @@
 
 - **2026-12-31 再追加 · 已浏览竖线终版（帖子级停留 + 按行着色）**：上一版固定 44vh 的 `.mr-scrollline`（按滚动进度填色）被用户否决并已删除，换成 `.mr-readline`：
   - 竖线挂在「最新内容」列表容器 `.mr-listwrap`（position:relative）右侧 `right:-16px`（≤767.98px 时 -9px），`top/height` 按第一行顶到最后一行底算 → 与当前已加载列表等高、随无限加载延长；宽 3px、`--qt-border-strong` 灰底、`--qt-success` 绿色段（绝对定位按行贴）。不占布局、不拦点击。
-  - 状态按**帖子**记（`viewedIds`，与「看过 seen」互不影响、卡片不显示任何角标）：IntersectionObserver 判露出 ≥50% 算在视口；250ms tick 累计可见时间；单帖阈值 = clamp(0.5s × 视口内帖子数 N, 1.5s, 12s)（N=6→3s，N=18→9s）；累计达标 → 记「已浏览」。详情弹窗打开 / 页面隐藏不计时。
+  - 状态按**帖子**记（`viewedIds`，与「看过 seen」互不影响、卡片不显示任何角标）：IntersectionObserver 判露出 ≥80% 算在视口；250ms tick 累计可见时间；单帖阈值 = clamp(0.5s × 视口内帖子数 N, 1.5s, 12s)（N=6→3s，N=18→9s）；累计达标 → 记「已浏览」。详情弹窗打开 / 页面隐藏不计时。
   - 着色按「行」：当前布局同一行（卡片顶部差 ≤4px）已浏览帖子数 > 该行总数的一半 → 绿，否则灰（2/6 灰、3/6 灰、4/6 绿、6/6 绿）。切视图（网格/海报/大卡/列表/紧凑）、窗口缩放、加载更多都按帖子集合重新分组现算。
   - 持久化：登录（localStorage 有 `app.token`）→ 后端 `POST /api/tool/web/viewed {ids}` 批量上报（900ms 防抖，500/批），`GET /api/tool/web/viewed-ids?ids=…` 在每次 rows 变化时反查当前已加载帖子的状态；存在 `tool_web_user_item` 的 `kind='viewed'`（复用唯一键，账号级，刷新/重启/换设备都在）。未登录 → `localStorage['ms.mrds.viewed']` 兜底（上限 20000）。实测：匿名 1920×1080 初载 N=6 → 阈值 3000ms、约 3.8s 首行 6 条全标、行段 top0 h291.5 贴合；刷新后 `segs=1` 立即恢复；预置 2/6+3/6+4/6+6/6 → 仅后两行绿（2 段）；切紧凑 24 行 → 15 条已浏览 = 15 段；登录态（u:24 临时 token）首标 6 条、`viewedLocal=null`、服务端 viewed-ids 返回 6 条、刷新后 segs=1 从服务端恢复、`seen-tag`=0、DB `u:24 viewed 6`（测完已清）；390×844 overflowX=-15、线 x365→368 在视口内。

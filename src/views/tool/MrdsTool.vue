@@ -192,7 +192,7 @@ const showTopBtn = ref(false)
 
 /* ===== 已浏览（2026-12-31 终版）：帖子级累计停留 + 右侧按行着色 =====
  * 用户口径：
- *  - 底层按「帖子」记：卡片露出视口面积 ≥ 50% 才算「在视口」，按 250ms 累计可见时间；
+ *  - 底层按「帖子」记：卡片露出视口面积 ≥ 80% 才算「在视口」，按 250ms 累计可见时间；
  *  - 单帖阈值动态 = 0.5s × 视口内帖子数 N，限幅 [1.5s, 12s]（一屏 6 条 → 3s，一屏 18 条 → 9s）；
  *  - 累计达标 → 该帖记「已浏览」；与「看过 seen」（点开详情才标）是两套，卡片上不做任何标记；
  *  - 持久化跟账号走：登录 → 后端 /tool/web/viewed（账号级，刷新/重启/换设备都在）；未登录 → localStorage 兜底；
@@ -204,7 +204,7 @@ const VIEWED_BASE_MS = 500
 const VIEWED_MIN_MS = 1500
 const VIEWED_MAX_MS = 12000
 const VIEWED_TICK_MS = 250
-const VIEWED_VISIBLE_RATIO = 0.5
+const VIEWED_VISIBLE_RATIO = 0.8
 const viewedIds = ref(new Set())
 const readLineBox = ref({ top: 0, height: 0 })
 const readSegs = ref([])
@@ -319,7 +319,7 @@ async function syncViewedStatus(list) {
   }
 }
 
-/** 盯当前视图里的卡片：露出面积 ≥ 50% 才算在视口。rows / 视图变化后重绑（旧卡片可能已卸载） */
+/** 盯当前视图里的卡片：露出面积 ≥ 80% 才算在视口。rows / 视图变化后重绑（旧卡片可能已卸载） */
 function bindViewedObserver() {
   const wrap = listWrapRef.value
   if (!wrap || typeof IntersectionObserver === 'undefined') return
