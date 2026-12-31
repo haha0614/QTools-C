@@ -2396,7 +2396,7 @@ watch(calOpen, (open) => {
     class="mrds-tl"
     title="每日大赛"
     :local-only="false"
-    max-width="1232px"
+    max-width="none"
     hide-crumbs
   >
     <template #titleExtra>
