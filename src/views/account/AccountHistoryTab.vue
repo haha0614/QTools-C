@@ -1,8 +1,8 @@
 <!--
   AccountHistoryTab.vue —— 个人中心「历史」tab（原「积分」占位改为真实历史）
-  结构（与收藏 tab 类似）：二级子 tab「视频观看记录」「工具使用记录」，默认视频观看记录。
-    · 视频观看记录：每日大赛看过内容（/api/tool/web/user-items?kind=seen，按最近看过时间倒序）
-    · 工具使用记录：/api/tool/web/tool-history（按工具去重：最近使用时间 + 使用次数）
+  结构（与收藏 tab 类似）：二级子 tab「工具」「视频」，默认工具（优先展示工具；tab 名不带「观看记录 / 使用记录」尾缀）。
+    · 工具：工具使用记录（/api/tool/web/tool-history，按工具去重：最近使用时间 + 使用次数）
+    · 视频：视频观看记录（每日大赛看过内容，/api/tool/web/user-items?kind=seen，按最近看过时间倒序）
 -->
 <script setup>
 import { ref } from 'vue'
@@ -11,10 +11,10 @@ import AccountVideoList from './AccountVideoList.vue'
 import AccountToolList from './AccountToolList.vue'
 
 const SUB_TABS = [
-  { key: 'videos', label: '视频观看记录' },
-  { key: 'tools', label: '工具使用记录' }
+  { key: 'tools', label: '工具' },
+  { key: 'videos', label: '视频' }
 ]
-const sub = ref('videos')
+const sub = ref('tools')
 </script>
 
 <template>

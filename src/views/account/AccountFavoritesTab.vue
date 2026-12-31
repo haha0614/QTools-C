@@ -1,8 +1,8 @@
 <!--
   AccountFavoritesTab.vue —— 个人中心「收藏」tab
-  结构（参照 30aitool 收藏页）：二级子 tab「收藏的视频」「收藏的工具」，默认收藏的视频。
-    · 收藏的视频：每日大赛内容（/api/tool/web/user-items?kind=fav）
-    · 收藏的工具：/api/tool/web/tool-favorites（与首页 / 全部工具页的卡片星标同一份数据）
+  结构（参照 30aitool 收藏页）：二级子 tab「工具」「视频」，默认工具（优先展示工具；tab 名不带「收藏的」前缀）。
+    · 工具：/api/tool/web/tool-favorites（与首页 / 全部工具页的卡片星标同一份数据）
+    · 视频：每日大赛内容（/api/tool/web/user-items?kind=fav）
   目前只有这两类收藏；资源 / Skill / 文章收藏暂未开放，不展示假数据。
 -->
 <script setup>
@@ -12,10 +12,10 @@ import AccountVideoList from './AccountVideoList.vue'
 import AccountToolList from './AccountToolList.vue'
 
 const SUB_TABS = [
-  { key: 'videos', label: '收藏的视频' },
-  { key: 'tools', label: '收藏的工具' }
+  { key: 'tools', label: '工具' },
+  { key: 'videos', label: '视频' }
 ]
-const sub = ref('videos')
+const sub = ref('tools')
 </script>
 
 <template>

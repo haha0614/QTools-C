@@ -1,5 +1,5 @@
 <!--
-  AccountSubTabs.vue —— 个人中心 tab 内的二级切换（收藏：视频/工具；历史：观看记录/工具使用）
+  AccountSubTabs.vue —— 个人中心 tab 内的二级切换（收藏/历史：工具、视频，默认工具）
   受控组件：props.tabs [{ key, label }] + v-model（当前 key）。
 -->
 <script setup>
