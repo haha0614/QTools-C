@@ -1,15 +1,15 @@
 # QTools 前台用户站（QTools-C）
 
-> 「青兔工具箱」的用户访问站点：纯前端本地运算工具 + 每日大赛内容聚合 + 站级账号，一个 Vite 工程打成一个 `dist/`。
+> 「青兔工具箱」的用户访问站点：纯前端本地运算工具 + 站级账号，一个 Vite 工程打成一个 `dist/`。
 > **媒体站（视频 / 图片 / 相册 / 人物 / 审核）不在本仓**，已迁到独立仓库 QMedia（Go + Vue，默认端口 `8094`）。
+> **每日大赛网页（`/mrds`）已拆到独立仓库 QTools-Mrds-Client（`web/`）**，本仓只保留旧链接 `/tool/mrds*` 的整页重定向。
 
 ## 简介
 
-QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依管理后台（QTools-M）完全分离，由 nginx 直接托管构建产物（`tools/nginx` 的 `location /` root 指向本仓 `dist/`）。站点由三块组成：
+QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依管理后台（QTools-M）完全分离，由 nginx 直接托管构建产物（`tools/nginx` 的 `location /` root 指向本仓 `dist/`）。站点由两块组成：
 
 1. **本地工具（Vue 页面）**——JSON 格式化、文本字数统计、随机密码生成、时间戳转换、Base64/URL 编解码、正则测试、Cron 解析、抖音去水印。**计算全在浏览器内完成，输入内容不上传服务器**：工具页向后端只发一次「某工具被访问过」的计数上报（仅工具 id，不含任何输入）。
-2. **每日大赛（内容聚合）**——`/tool/mrds` 列表 + `/tool/mrds/post/:id` 条目深链。承载页是本仓的，内容来自后端聚合接口；条目详情用 `components/player/`（自研播放器 + hls.js）播放。
-3. **站级账号（Vue 页面）**——注册（开放注册）、登录、个人中心 `/me`。账号体系与若依后台**完全隔离**：独立 JWT（不同密钥 / issuer）、独立接口前缀 `/api/app/**`、独立 token 存储键 `app.token`。
+2. **站级账号（Vue 页面）**——注册（开放注册）、登录、个人中心 `/me`。账号体系与若依后台**完全隔离**：独立 JWT（不同密钥 / issuer）、独立接口前缀 `/api/app/**`、独立 token 存储键 `app.token`。
 
 其他特性：明暗主题跟随系统 `prefers-color-scheme` 并记住选择；全站中文；手机 / 平板 / 桌面多档响应式；全站唯一外壳 `layouts/AppShell.vue`（左侧可折叠导航 + 内容区）。
 
@@ -19,6 +19,7 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 | --- | --- | --- |
 | 后端 QTools | https://github.com/haha0614/QTools | Spring Boot 3.5.x + 若依 3.9.x，默认端口 `8080`：工具列表/埋点、每日大赛聚合、`/api/app/**` 站级账号、`/api/media/**` 媒体接口 |
 | 前台用户站 QTools-C | https://github.com/haha0614/QTools-C | **本项目**：Vue 3 + Vite，80 端口的工具箱站点 |
+| 每日大赛 QTools-Mrds-Client | https://github.com/haha0614/QTools-Mrds-Client | 每日大赛独立仓库：`web/` 网页前端 + Electron 桌面端 + Android WebView 壳 |
 | 媒体站 QMedia | —— | Go 媒体服务（`qmedia.exe`，默认 `8094`）+ 自己的 Vue 前端（`web/dist` 内嵌进二进制），视频 / 图片 / 相册 / 人物 / 审核 / 设置全在这里 |
 | 管理后台 QTools-M | https://github.com/haha0614/QTools-M | 若依 Vue3 前端，`/admin-ui/` 提供系统管理/监控等后台功能 |
 
@@ -38,8 +39,8 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 | `/tool/regex` | `views/tool/RegexTool.vue` | 正则测试 | 实时匹配高亮、捕获组、替换预览 |
 | `/tool/cron` | `views/tool/CronTool.vue` | Cron 解析 | 5 字段 cron 推演下一次执行时间 |
 | `/tool/watermark` | `views/tool/WatermarkTool.vue` | 抖音去水印 | 粘贴分享链接取无水印直链（后端请求） |
-| `/tool/mrds` | `views/tool/MrdsTool.vue` | 每日大赛 | 内容聚合列表（日历 + 瀑布流 + 筛选） |
-| `/tool/mrds/post/:id` | `views/tool/MrdsPostPage.vue` | 条目详情 | 与列表弹窗共用 `views/tool/mrds/MrdsDetail.vue`，刷新/分享不丢 |
+| `/tool/mrds` | —— | 每日大赛 | 旧入口：整页重定向到 `/mrds`（页面已拆到 QTools-Mrds-Client） |
+| `/tool/mrds/post/:id` | —— | 条目详情 | 旧深链：整页重定向到 `/mrds/post/:id` |
 | `/me` | `views/AccountPage.vue` | 个人中心 | 昵称/@用户名、角色 chip、注册与最近登录、退出登录 |
 | `/login` | `views/auth/Login.vue` | 登录 | 用户名 + 密码；`?redirect=` 回跳；401/429 行内文案 |
 | `/register` | `views/auth/Register.vue` | 注册 | 开放注册，注册后等站长审核 |
@@ -92,7 +93,7 @@ QTools-C/
     │   └── tool.js                # getToolList / addToolVisit / reportToolVisit
     ├── components/
     │   ├── AppShell 相关：AuthLoginDialog / AuthLoginForm / AuthRegisterForm / BackendBanner / BackendOfflinePage / BrandMark / ToolCard
-    │   └── player/                # 条目详情用的播放器（Player.vue、plugins/*、sources/hls.js、usePlayerCore.js）
+    │   └── player/                # 账号/公共组件复用的播放器（Player.vue、plugins/*、sources/hls.js、usePlayerCore.js）
     ├── composables/               # useAppAuth / useAuthDialog / useBackendHealth / useTheme
     ├── layouts/
     │   ├── AppShell.vue           # 全站唯一外壳：左侧导航 + 内容区 + 账号区
@@ -104,8 +105,6 @@ QTools-C/
         ├── Home.vue  ToolsPage.vue  AccountPage.vue
         ├── auth/                  # Login.vue  Register.vue  auth-card.scss
         └── tool/                  # JsonFormat / TextCount / PwdGen / TimestampTool / CodecTool / RegexTool / CronTool / WatermarkTool
-            ├── MrdsTool.vue  MrdsPostPage.vue
-            └── mrds/              # MrdsCalendar.vue  MrdsDetail.vue
 ```
 
 ## 快速开始

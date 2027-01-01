@@ -1,7 +1,7 @@
 /**
  * 路由配置
  * 用途：定义首页、全部工具页、各工具页与站级账号页（登录 / 注册），全部懒加载；
- *      每日大赛已拆为独立入口（mrds.html，路径 /mrds 与 /mrds/post/:id，见 src/mrds/router.js）；
+ *      每日大赛已拆到独立仓库 QTools-Mrds-Client（路径 /mrds 与 /mrds/post/:id），本仓不再承载页面；
  *      旧的 /tool/mrds 与 /tool/mrds/post/:id 在守卫最前面整页重定向到 /mrds（保留子路径与查询串）。
  *      切换路由时回到页面顶部；进入需登录的页面前校验登录态。
  *      个人中心（m05094 起）不是页面：是 AppShell 挂载的居中弹窗，由当前路径的 ?account=<tab> 驱动；
@@ -171,7 +171,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  // 每日大赛已拆到独立入口（mrds.html）：旧链接整页跳到 /mrds，保留 /post/:id 与查询串/锚点。
+  // 每日大赛已拆到独立仓库 QTools-Mrds-Client：旧链接整页跳到 /mrds，保留 /post/:id 与查询串/锚点。
   // 必须放在最前面，避免被 /tool/* 的可见性守卫截到工具站的未开放页。
   const legacyPath = String(to.path || '')
   if (legacyPath === '/tool/mrds' || legacyPath.startsWith('/tool/mrds/')) {

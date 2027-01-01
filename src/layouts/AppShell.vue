@@ -207,7 +207,7 @@ const NAV_GROUPS = [
       // 2027-01-01：改名「工具」（无箭头）；点击直接进入「全部」工具分类，已在「全部」展开态时点击收起/展开子项，子项「全部」+ 有可见工具的分类
       { to: '/tools', label: '工具', icon: Menu, expandable: 'tool-categories' },
       // 2027-01-01：去水印提升为一级入口（与首页 / 工具同级；后台设为不可见时同样整项隐藏）
-      // 每日大赛已拆到独立页面 /mrds（mrds.html），不再出现在工具站侧栏
+      // 每日大赛已拆到独立仓库 QTools-Mrds-Client（/mrds），不再出现在工具站侧栏
       { to: '/tool/watermark', label: '去水印', icon: Download, online: true }
     ]
   }
