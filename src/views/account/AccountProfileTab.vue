@@ -5,16 +5,10 @@
 -->
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import { Right } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useAppAuth } from '@/composables/useAppAuth'
-import { useToolAccess } from '@/composables/useToolAccess'
 
 const { state, updateProfile } = useAppAuth()
-// 2027-01-01 工具可见权限：每日大赛不在可见清单里时，资料页下方的推广卡整块不渲染（无权限完全隐藏）
-const { state: toolAccessState } = useToolAccess()
-const mrdsVisible = computed(() => !toolAccessState.loaded || toolAccessState.routes.includes('/tool/mrds'))
 const user = computed(() => state.user || {})
 const currentNickname = computed(() => String(user.value.nickname || ''))
 const roleText = computed(() => {
@@ -131,22 +125,6 @@ async function save() {
         <span class="acct-row__label">注册日期</span>
         <div class="acct-row__value" data-testid="profile-created-at">{{ user.createdAt || '—' }}</div>
       </div>
-    </div>
-
-    <div v-if="mrdsVisible" class="acct-promo">
-      <div class="acct-promo__main">
-        <p class="acct-promo__title">每日大赛 <span class="acct-promo__badge">内容工具</span></p>
-        <p class="acct-promo__desc">浏览最新内容，收藏会同步到「收藏」标签页。</p>
-      </div>
-      <RouterLink
-        class="acct-promo__btn"
-        to="/tool/mrds"
-        aria-label="打开每日大赛"
-        title="打开每日大赛"
-        data-testid="profile-go-mrds"
-      >
-        <el-icon :size="16"><Right /></el-icon>
-      </RouterLink>
     </div>
   </div>
 </template>

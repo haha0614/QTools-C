@@ -1,7 +1,7 @@
 <!--
   MrdsTool.vue —— 「内容聚合」工具页（P6.110）
 
-  路由：/tool/mrds
+  路由：/mrds（独立入口 mrds.html，2027-01-01 从工具站拆出）
   后端：qtools-tool 的 WebPostController（/api/tool/web/posts | post/{id} | facets）
   数据：tool_web_post（外部站点条目索引，抓取自源站的标题 / 分类 / 标签 / 日期 / 封面）
 
@@ -22,7 +22,6 @@ import { ownerHeaders, hasAccountToken } from '@/utils/webOwner'
 import { currentScrollY } from '@/utils/scrollLock'
 import { MRDS_LIST_STATE_KEY, MRDS_LIST_STATE_TTL } from '@/utils/mrdsListState'
 import MrdsCalendar from './mrds/MrdsCalendar.vue'
-import { reportToolVisit } from '@/api/tool.js'
 import MrdsDetail from './mrds/MrdsDetail.vue'
 import { ElMessage } from 'element-plus'
 import { Search, Operation, ArrowDown, MagicStick, Star, StarFilled } from '@element-plus/icons-vue'
@@ -1604,7 +1603,7 @@ function dlOpenPost(r) {
   dlOpen.value = false
   dlDialog.value = false
   saveListState(viewportAnchorInfo() || { id: '', top: 0, page: page.value })
-  router.push('/tool/mrds/post/' + encodeURIComponent(String(r.postId)))
+  router.push('/mrds/post/' + encodeURIComponent(String(r.postId)))
 }
 
 
@@ -1868,7 +1867,7 @@ function coverFail(row) {
 }
 
 function openDetail(row, ev) {
-  // 窄屏不弹窗：直接进整页路由（/tool/mrds/post/:id）。
+  // 窄屏不弹窗：直接进整页路由（/mrds/post/:id）。
   // 系统返回时靠 ?restore=1 那套"页窗口 + 滚动位置"快照恢复，弹窗方案做不到（会被钳到顶）。
   if (isNarrow.value) { goFullPage(row); return }
   const cardEl = ev && ev.currentTarget
@@ -2280,7 +2279,7 @@ function goFullPage(row, extra) {
     if (extra.index) query.n = String(extra.index)
     if (extra.total) query.total = String(extra.total)
   }
-  router.push({ path: '/tool/mrds/post/' + encodeURIComponent(String(id)), query })
+  router.push({ path: '/mrds/post/' + encodeURIComponent(String(id)), query })
 }
 
 /** 模板里用 @click="openFullPage"，Vue 会把事件对象传进来，所以这里不接参数 */
@@ -2336,7 +2335,7 @@ async function autoRefresh() {
 }
 
 onMounted(async () => {
-  reportToolVisit('/tool/mrds')
+  // 每日大赛已拆为独立页面，不再按工具上报 tool_visit（权限仍由后端 @RequiresTool('/tool/mrds') 校验）
   // 关掉浏览器自带的滚动锚定：它会和我们的"前插补偿"抢着改滚动位置，叠加后多跳约 290px。
   // 注意不能写在 scoped <style> 里——那里 html/body 会被加上 data-v 属性，永远匹配不到。
   document.documentElement.style.overflowAnchor = 'none'
@@ -2460,7 +2459,7 @@ onMounted(async () => {
     // 清掉 URL 上的 restore/focus 参数用 history.replaceState，而不是 router.replace：
     // router.replace 会触发一次导航，路由的 scrollBehavior 立刻把页面顶回 0（刚恢复的位置就没了）
     try {
-      window.history.replaceState(window.history.state, '', '/tool/mrds')
+      window.history.replaceState(window.history.state, '', '/mrds')
     } catch (err) {
       /* 忽略 */
     }
@@ -2486,7 +2485,7 @@ onMounted(async () => {
   const focusId = Number(route.query && route.query.focus)
   if (focusId) {
     await focusPost(focusId)
-    router.replace({ path: '/tool/mrds' })
+    router.replace({ path: '/mrds' })
     return
   }
 

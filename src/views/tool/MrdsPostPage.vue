@@ -1,5 +1,5 @@
 <!--
-  MrdsPostPage.vue —— 深链详情页 /tool/mrds/post/:id
+  MrdsPostPage.vue —— 深链详情页 /mrds/post/:id（独立入口 mrds.html）
 
   和列表弹窗共用 MrdsDetail。页面头部（标题 / 标签 / 日期 / 返回列表）由这一层渲染，
   MrdsDetail 在 standalone 模式下不再重复渲染这三样。
@@ -67,8 +67,7 @@ const metaText = computed(() => {
 })
 
 const crumbs = computed(() => [
-  { label: '工具', to: '/' },
-  { label: '每日大赛', to: '/tool/mrds' },
+  { label: '每日大赛', to: '/mrds' },
   { label: '详情' }
 ])
 
@@ -90,14 +89,14 @@ onBeforeUnmount(() => {
 
 function backToList() {
   // 带上 focus：回到列表时精确定位到刚才这篇，而不是"上次滚动位置"
-  router.push({ path: '/tool/mrds', query: { restore: '1', focus: String(postId.value) } })
+  router.push({ path: '/mrds', query: { restore: '1', focus: String(postId.value) } })
 }
 
 /** 回到来源合集（独立页）：历史里上一条就是它时直接后退，保留原来的滚动位置；否则（刷新 / 直接打开链接）压一条新的 */
 function backToCollection() {
   const from = fromId.value
   if (!from) return
-  const target = '/tool/mrds/post/' + encodeURIComponent(from)
+  const target = '/mrds/post/' + encodeURIComponent(from)
   let prev = ''
   try { prev = String((window.history.state && window.history.state.back) || '') } catch (err) { prev = '' }
   if (prev.split('?')[0] === target) { router.back(); return }

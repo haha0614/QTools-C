@@ -101,12 +101,12 @@ onMounted(() => load(true))
     <template v-else-if="rows.length">
       <ul class="video-list" :data-testid="testId + '-list'">
         <li v-for="row in rows" :key="row.id" class="video-item" :data-testid="testId + '-item'">
-          <RouterLink class="video-cover" :to="'/tool/mrds/post/' + row.id" tabindex="-1" aria-hidden="true">
+          <RouterLink class="video-cover" :to="'/mrds/post/' + row.id" tabindex="-1" aria-hidden="true">
             <img v-if="row.cover" :src="row.cover" alt="" loading="lazy" @error="row.cover = ''" />
             <el-icon v-else :size="22"><Star /></el-icon>
           </RouterLink>
           <div class="video-main">
-            <RouterLink class="video-title" :to="'/tool/mrds/post/' + row.id">{{ row.title || '未命名内容' }}</RouterLink>
+            <RouterLink class="video-title" :to="'/mrds/post/' + row.id">{{ row.title || '未命名内容' }}</RouterLink>
             <div class="video-meta">
               <span v-if="row.category" class="acct-chip">{{ row.category }}</span>
               <span v-if="row.markedAt">{{ timeLabel }} {{ formatMarked(row.markedAt) }}</span>

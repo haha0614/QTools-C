@@ -15,7 +15,7 @@ import { APP_INFO } from '@/utils/constants' // 站点信息常量（名称、�
 import * as ElementPlusIcons from '@element-plus/icons-vue' // 按名字动态取图标组件
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue' // 品牌图形（与左栏 / 顶栏同源），hero 标题前那一枚
-import { isOfflineTool } from '@/utils/serviceCatalog'
+import { isOfflineTool, isDetachedTool } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolFavorites } from '@/composables/useToolFavorites'
 import { shortToolDesc } from '@/utils/toolCopy' // 首页与全部工具页共用的短描述
@@ -99,9 +99,10 @@ const normalizeTool = (item) => ({
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
-// 接口数据即完整列表（按 sort 升序）
+// 接口数据即完整列表（按 sort 升序）；每日大赛已独立到 /mrds，后端可见清单里即使有它也过滤掉
 const normalizeList = (list) =>
   list
+    .filter((item) => item && !isDetachedTool(item.toolRoute || item.tool_route))
     .map(normalizeTool)
     .sort((a, b) => (a.sort || 0) - (b.sort || 0))
 

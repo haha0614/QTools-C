@@ -31,7 +31,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 // 图标按名显式导入（本项目没有 unplugin-auto-import，模板里不能凭空出现组件名）
-import { Download, Film, House, Menu, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
+import { Download, House, Menu, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue'
 // P5.70：全局登录悬浮窗（全站只挂这一次）+ 它的开关单例
 import AuthLoginDialog from '@/components/AuthLoginDialog.vue'
@@ -53,6 +53,8 @@ import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolAccess } from '@/composables/useToolAccess'
 // 2027-01-01 侧栏「工具」分类子项：从可见工具里推出有工具的分类（顺序 / 文案与全部工具页同一口径）
 import { categoriesOfTools, isKnownCategory } from '@/utils/toolCategories'
+// 2027-01-01 每日大赛已拆到独立入口 /mrds：分类子项统计要排除它，不能把隐藏工具算成某个分类
+import { isDetachedTool } from '@/utils/serviceCatalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -204,11 +206,9 @@ const NAV_GROUPS = [
       // 独立页面 /tools（首页 Hero 的「开始使用」仍走 /#tools 锚点，与侧栏无关）
       // 2027-01-01：改名「工具」（无箭头）；点击直接进入「全部」工具分类，已在「全部」展开态时点击收起/展开子项，子项「全部」+ 有可见工具的分类
       { to: '/tools', label: '工具', icon: Menu, expandable: 'tool-categories' },
-      // 2027-01-01：去水印提升为一级入口（与每日大赛同级；后台设为不可见时同样整项隐藏）
-      { to: '/tool/watermark', label: '去水印', icon: Download, online: true },
-      // P6.111：内容聚合工具（承载页是我们自己的，内容来自源站）—— 单独给一个入口，
-      // 它同样是长时间浏览的场景，所以放在工具组末尾。
-      { to: '/tool/mrds', label: '每日大赛', icon: Film, online: true }
+      // 2027-01-01：去水印提升为一级入口（与首页 / 工具同级；后台设为不可见时同样整项隐藏）
+      // 每日大赛已拆到独立页面 /mrds（mrds.html），不再出现在工具站侧栏
+      { to: '/tool/watermark', label: '去水印', icon: Download, online: true }
     ]
   }
 ]
@@ -251,7 +251,8 @@ function isActive(item) {
 const toolCategoryItems = computed(() => {
   const items = [{ key: 'all', label: '全部', to: { path: '/tools' } }]
   if (toolAccessState.loaded) {
-    for (const c of categoriesOfTools(toolAccessState.items)) {
+    const siteTools = toolAccessState.items.filter((item) => !isDetachedTool(item.route))
+    for (const c of categoriesOfTools(siteTools)) {
       items.push({ key: c.key, label: c.label, to: { path: '/tools', query: { category: c.key } } })
     }
   }

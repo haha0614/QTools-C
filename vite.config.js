@@ -6,6 +6,34 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+/**
+ * 开发 / 预览服务器：/mrds 与 /mrds/** 改写到 mrds.html（生产由 nginx 做同样的静态路由）。
+ * 浏览器地址栏保持 /mrds 不变，Vue Router 才会按 /mrds 匹配独立页面路由。
+ */
+function mrdsDevRewrite() {
+  const rewrite = (req) => {
+    const url = req && req.url ? req.url : ''
+    if (!/^\/mrds(?:\/|\?|$)/.test(url)) return
+    const queryIndex = url.indexOf('?')
+    req.url = '/mrds.html' + (queryIndex >= 0 ? url.slice(queryIndex) : '')
+  }
+  return {
+    name: 'mrds-dev-rewrite',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        rewrite(req)
+        next()
+      })
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        rewrite(req)
+        next()
+      })
+    }
+  }
+}
+
 export default defineConfig(({ command, mode }) => {
   // 读取 .env / .env.development 等环境变量（第三个参数为空串表示加载全部前缀）
   const env = loadEnv(mode, process.cwd(), '')
@@ -22,7 +50,17 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     ...esbuildWorkaround,
-    plugins: [vue()],
+    plugins: [vue(), mrdsDevRewrite()],
+
+    build: {
+      ...(esbuildWorkaround.build || {}),
+      rollupOptions: {
+        input: {
+          index: fileURLToPath(new URL('./index.html', import.meta.url)),
+          mrds: fileURLToPath(new URL('./mrds.html', import.meta.url))
+        }
+      }
+    },
 
     resolve: {
       // @ 指向 src 目录，供全项目使用绝对导入

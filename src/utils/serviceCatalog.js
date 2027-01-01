@@ -35,6 +35,19 @@ export function normalizeRoute(route) {
   return path === '' ? '/' : path
 }
 
+/**
+ * 已从工具站拆到独立页面的工具路由（2027-01-01 每日大赛 → /mrds）。
+ * 后端 tool_info 里的记录与权限链保留（@RequiresTool("/tool/mrds")），所以 /toolInfo/list 仍可能把它下发给站长；
+ * 工具站的首页 / 全部工具 / 侧栏分类子项要用这个名单把它过滤掉，独立页自己用可见清单校验授权。
+ */
+export const DETACHED_TOOL_ROUTES = Object.freeze(['/tool/mrds'])
+
+/** 是否是从工具站拆出去（不再作为工具展示）的路由 */
+export function isDetachedTool(route) {
+  const path = normalizeRoute(route)
+  return !!path && DETACHED_TOOL_ROUTES.includes(path)
+}
+
 /** 路由是否属于离线工具 */
 export function isOfflineRoute(route) {
   const path = normalizeRoute(route)

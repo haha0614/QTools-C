@@ -1,7 +1,9 @@
 /**
  * 路由配置
- * 用途：定义首页、全部工具页、各工具页（含每日大赛列表与条目深链）与站级账号页
- *      （登录 / 注册），全部懒加载；切换路由时回到页面顶部；进入需登录的页面前校验登录态。
+ * 用途：定义首页、全部工具页、各工具页与站级账号页（登录 / 注册），全部懒加载；
+ *      每日大赛已拆为独立入口（mrds.html，路径 /mrds 与 /mrds/post/:id，见 src/mrds/router.js）；
+ *      旧的 /tool/mrds 与 /tool/mrds/post/:id 在守卫最前面整页重定向到 /mrds（保留子路径与查询串）。
+ *      切换路由时回到页面顶部；进入需登录的页面前校验登录态。
  *      个人中心（m05094 起）不是页面：是 AppShell 挂载的居中弹窗，由当前路径的 ?account=<tab> 驱动；
  *      旧的 /me、/me/<tab>、/account 仍保留重定向到首页并打开对应 tab 弹窗，书签不失效。
  *
@@ -11,8 +13,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 // 首页标题取全局站点名，避免多处硬编码
 import { APP_INFO } from '@/utils/constants'
-// 每日大赛列表能否自己恢复位置：决定返回列表时这里要不要归零
-import { hasFreshMrdsListState } from '@/utils/mrdsListState'
 // 登录态单例：刷新页面后由此恢复用户信息
 import { useAppAuth } from '@/composables/useAppAuth'
 // 个人中心弹窗 tab 归一（?account=<tab>；旧 tab=points 统一落到 history）
@@ -89,20 +89,6 @@ const routes = [
         meta: { title: '抖音去水印' }
       },
       {
-        // P6.110：内容聚合（承载页是我们自己的，内容来自源站）
-        path: 'tool/mrds',
-        name: 'ToolMrds',
-        component: () => import('../views/tool/MrdsTool.vue'),
-        meta: { title: '每日大赛' }
-      },
-      {
-        // P6.112：条目深链（与列表弹窗共用 MrdsDetail，刷新/分享都不丢）
-        path: 'tool/mrds/post/:id',
-        name: 'ToolMrdsPost',
-        component: () => import('../views/tool/MrdsPostPage.vue'),
-        meta: { title: '条目详情' }
-      },
-      {
         // 2027-01-01 工具可见权限：路由守卫拦下不在可见清单里的 /tool/* 后落到这里
         // （本页自己调 /toolInfo/check 区分「需登录 / 未授权 / 已停用」；允许后自动回跳原地址）
         path: 'tool-unavailable',
@@ -145,6 +131,20 @@ const routes = [
     ]
   },
 
+  // 每日大赛旧入口：顶层显式路由 + 守卫整页跳 /mrds（不能交给末尾 catch-all，否则 redirect 在守卫前就吃掉路径）
+  {
+    path: '/tool/mrds',
+    name: 'LegacyMrds',
+    component: { render: () => null },
+    meta: { title: '每日大赛' }
+  },
+  {
+    path: '/tool/mrds/post/:id',
+    name: 'LegacyMrdsPost',
+    component: { render: () => null },
+    meta: { title: '条目详情' }
+  },
+
   // 活路由之外一律回首页，旧书签不留白屏
   { path: '/:pathMatch(.*)*', redirect: '/' }
 ]
@@ -157,11 +157,6 @@ const router = createRouter({
   // ② 系统返回落到列表页且快照还新鲜。这里不能抢先滚到 0
   // （之前就是它把恢复好的位置又顶回顶部的）。
   scrollBehavior(to, from) {
-    // 列表弹窗的开关也会压/退一条历史，但那是"关一个弹窗"不是换页面
-    if (typeof window !== 'undefined' && window.__mrdsNoScroll) {
-      window.__mrdsNoScroll = false
-      return false
-    }
     // 个人中心弹窗（m05094）：同一路径上只是 ?account=<tab> 增加/切换/移除（打开、切 tab、关闭），
     // 不是换页 —— 返回 false 保住底层页面的滚动位置；跨路径导航仍按下面的规则走。
     if (from && to.path === from.path && (to.query.account !== undefined || from.query.account !== undefined)) {
@@ -170,13 +165,24 @@ const router = createRouter({
     if (to.query && to.query.restore === '1') return false
     // 系统返回（浏览器后退/侧滑）落到列表页时 URL 上没有 restore=1：
     // 列表页自己会用快照把位置对齐，这里若还返回 { top: 0 }，会在对齐后 1ms
-    // 再把页面顶回 0（2026-12-10 实测栈：scrollToPosition ← scrollBehavior）。
-    if (to.path === '/tool/mrds' && hasFreshMrdsListState()) return false
+    // 再把页面顶回 0（之前实测栈：scrollToPosition ← scrollBehavior）。
     return { top: 0 }
   }
 })
 
 router.beforeEach(async (to) => {
+  // 每日大赛已拆到独立入口（mrds.html）：旧链接整页跳到 /mrds，保留 /post/:id 与查询串/锚点。
+  // 必须放在最前面，避免被 /tool/* 的可见性守卫截到工具站的未开放页。
+  const legacyPath = String(to.path || '')
+  if (legacyPath === '/tool/mrds' || legacyPath.startsWith('/tool/mrds/')) {
+    const rest = legacyPath.slice('/tool/mrds'.length)
+    const full = String(to.fullPath || legacyPath)
+    const tailIndex = full.search(/[?#]/)
+    const tail = tailIndex >= 0 ? full.slice(tailIndex) : ''
+    if (typeof window !== 'undefined') window.location.replace('/mrds' + rest + tail)
+    return false
+  }
+
   const { state, fetchMe } = useAppAuth()
 
   // 每次页面加载最多校验一次登录态：有 token 时静默拉一次 /me（同时校正 localStorage 里的用户缓存）
@@ -190,7 +196,7 @@ router.beforeEach(async (to) => {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
 
-  // 2027-01-01 工具可见权限：/tool/*（含 /tool/mrds/post/:id 深链）必须在当前账号的可见清单里，
+  // 2027-01-01 工具可见权限：/tool/* 必须在当前账号的可见清单里，
   // 否则跳「未开放」提示页（由该页调 /toolInfo/check 区分「需登录」和「没授权」）。
   // 清单拉取失败（loaded=false，后端挂了）时放行，交给页面自身兜底。
   const toolRoute = baseToolRoute(to.path)

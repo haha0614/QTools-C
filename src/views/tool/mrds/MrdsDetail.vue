@@ -1,7 +1,7 @@
 <!--
   MrdsDetail.vue —— 内容聚合的详情体（P6.112）
 
-  同一份组件用于两处：列表里的弹窗、以及 /tool/mrds/post/:id 深链页（standalone=true 时去掉外框）。
+  同一份组件用于两处：列表里的弹窗、以及 /mrds/post/:id 深链页（standalone=true 时去掉外框）。
   布局（用户口径的「混合式」）：
     · 宽屏：左栏播放器 sticky（多视频用 ①②③ 切换），右栏文字 + 图片横向滚动行；
     · 窄屏：自动退化成单列（播放器 → 标题 → 文字/图片）。
@@ -1089,7 +1089,7 @@ function openLinkedPost(item) {
     if (props.postId != null) query.from = String(props.postId)
     if (item.seq) query.n = String(item.seq)
     if (item.total) query.total = String(item.total)
-    router.push({ path: '/tool/mrds/post/' + encodeURIComponent(String(id)), query })
+    router.push({ path: '/mrds/post/' + encodeURIComponent(String(id)), query })
     return
   }
   emit('open-post', { id, title: item.title || '', index: item.seq || 0, total: item.total || 0 })

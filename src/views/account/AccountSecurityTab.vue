@@ -10,6 +10,11 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAppAuth } from '@/composables/useAppAuth'
 
+const props = defineProps({
+  /** 退出登录后跳转的回首页路径：工具站为 /，每日大赛独立页传 /mrds */
+  homePath: { type: String, default: '/' }
+})
+
 const router = useRouter()
 const { state, changePassword, doLogout } = useAppAuth()
 const user = computed(() => state.user || {})
@@ -116,7 +121,7 @@ async function onLogout() {
   try {
     await doLogout()
     ElMessage.success('已退出登录')
-    await router.push('/')
+    await router.push(props.homePath || '/')
   } catch (err) {
     ElMessage.error((err && err.message) || '退出登录失败，请稍后重试')
   } finally {

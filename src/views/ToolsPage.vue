@@ -14,7 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue' // QTools-C 未装自动导入，图标显式引入
 import { getToolList } from '@/api/tool.js' // GET /toolInfo/list，返回工具数组
 import ToolCard from '@/components/ToolCard.vue'
-import { isOfflineTool } from '@/utils/serviceCatalog'
+import { isOfflineTool, isDetachedTool } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolFavorites } from '@/composables/useToolFavorites'
 import { shortToolDesc } from '@/utils/toolCopy' // 首页 / 全部工具页共用的短描述
@@ -107,8 +107,10 @@ const normalizeTool = (item) => ({
   offline: isOfflineTool({ route: item.toolRoute })
 })
 
+// 每日大赛已独立到 /mrds：即使后端可见清单下发了它，也不在工具站列表里展示
 const normalizeList = (list) =>
   list
+    .filter((item) => item && !isDetachedTool(item.toolRoute || item.tool_route))
     .map(normalizeTool)
     .sort((a, b) => (a.sort || 0) - (b.sort || 0))
 
