@@ -46,6 +46,38 @@
   color: var(--qt-text-secondary);
 }
 
+/* 登录表单的单一提示位（2027-01-01）：成功提示与失败错误共用同一套盒模型，互斥显示 */
+.qt-auth-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--qt-border);
+  border-radius: 8px;
+  background-color: var(--qt-bg-hover);
+  color: var(--qt-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+
+  &--success {
+    border-color: var(--qt-primary);
+    color: var(--qt-primary);
+  }
+
+  &--error {
+    border-color: var(--qt-danger);
+    color: var(--qt-danger);
+  }
+}
+
+.qt-auth-feedback__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* 行内错误提示（登录失败、注册失败）：不使用全局弹窗，只在表单顶部占一行 */
 .qt-auth-error {
   margin: 0 0 16px;

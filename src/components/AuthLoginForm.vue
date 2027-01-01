@@ -12,11 +12,12 @@
         页面既无法也不应该替用户关掉。
 -->
 <script setup>
-import { ref, reactive } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAppAuth } from '@/composables/useAppAuth'
+import AuthReviewHelp from '@/components/AuthReviewHelp.vue'
 
-defineProps({
+const props = defineProps({
   /** 顶部成功提示（如「注册成功，请登录」），空串不渲染 */
   notice: { type: String, default: '' },
   /** 「注册」渲染成带 href 的链接（页面宿主传 /register）；留空 → 按钮，由宿主就地切换 */
@@ -31,6 +32,34 @@ const form = reactive({ identifier: '', password: '' })
 // 行内错误文案（空串表示不显示）
 const errorMsg = ref('')
 const submitting = ref(false)
+// 登录失败时，旧的成功提示（例如「注册成功，等待站长审核后可登录」）必须退位给错误提示，
+// 不能两条同时出现；props.notice 本身由父组件管理，这里只记录本次是否已被登录失败替换。
+const noticeDismissed = ref(false)
+watch(() => props.notice, () => { noticeDismissed.value = false })
+
+/** 待审核 / 审核相关提示才挂「联系站长」浮层；密码错误等普通错误不挂 */
+const REVIEW_TIP_RE = /(待审核|等待站长审核|联系站长|审核)/
+
+/** 单一提示位：errorMsg 优先，其次 notice；保证同一时刻最多一条提示 */
+const feedback = computed(() => {
+  if (errorMsg.value) {
+    return {
+      kind: 'error',
+      testid: 'login-error',
+      text: errorMsg.value,
+      withHelp: REVIEW_TIP_RE.test(errorMsg.value)
+    }
+  }
+  if (props.notice && !noticeDismissed.value) {
+    return {
+      kind: 'success',
+      testid: 'login-notice',
+      text: props.notice,
+      withHelp: REVIEW_TIP_RE.test(props.notice)
+    }
+  }
+  return null
+})
 
 const rules = {
   identifier: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -61,16 +90,19 @@ const onSubmit = async () => {
   } catch {
     return
   }
-  errorMsg.value = ''
+  // 提交前保留上一条提示直到拿到新结果，避免请求期间旧通知闪回；
+  // 成功后清空错误，失败则在 catch 里用新错误原地替换旧通知。
   submitting.value = true
   try {
     await doLogin(form.identifier.trim(), form.password)
     // 成功后清掉明文密码：弹窗会被反复打开，不该把上一次的密码留在输入框里
     form.password = ''
+    errorMsg.value = ''
     // 登录态已落盘（token 写进 localStorage）
     emit('success')
   } catch (err) {
     errorMsg.value = errorTextOf(err)
+    noticeDismissed.value = true
   } finally {
     submitting.value = false
   }
@@ -90,13 +122,17 @@ defineExpose({ focusFirstInput })
   <div class="qt-auth-form">
     <p class="qt-auth-subtitle">使用用户名和密码登录，登录后可跨设备同步收藏与浏览记录。</p>
 
-    <!-- 上一个动作的提示（如「注册成功，请登录」） -->
-    <p v-if="notice" class="qt-auth-tip qt-auth-tip--success" data-testid="login-notice">
-      {{ notice }}
-    </p>
-
-    <!-- 行内错误提示 -->
-    <p v-if="errorMsg" class="qt-auth-error" data-testid="login-error">{{ errorMsg }}</p>
+    <!-- 单一提示位：当前动作的成功/失败提示互斥，最多只显示一条 -->
+    <div
+      v-if="feedback"
+      class="qt-auth-feedback"
+      :class="feedback.kind === 'error' ? 'qt-auth-feedback--error' : 'qt-auth-feedback--success'"
+      :data-testid="feedback.testid"
+      :role="feedback.kind === 'error' ? 'alert' : 'status'"
+    >
+      <AuthReviewHelp v-if="feedback.withHelp" />
+      <span class="qt-auth-feedback__text">{{ feedback.text }}</span>
+    </div>
 
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
       <el-form-item prop="identifier">
