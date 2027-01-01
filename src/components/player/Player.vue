@@ -20,9 +20,10 @@
       ref="videoEl"
       class="qtp-video"
       playsinline
-      :poster="poster || undefined"
+      :poster="poster || cover || undefined"
       @loadedmetadata="onMeta"
       @canplay="onDataFrame($event)"
+      @playing="onPlayingFrame"
       @loadeddata="emit('loadeddata', $event)"
       @ended="emit('ended')"
       @click="player.toggle()"
@@ -93,11 +94,43 @@ const videoEl = ref(null)
 /** 首个数据帧是否已到：到了就把封面层淡出 */
 const frameReady = ref(false)
 
+function clearFrameCallback(v) {
+  if (!v) return
+  if (v.__qtFrameCbId && typeof v.cancelVideoFrameCallback === 'function') {
+    try { v.cancelVideoFrameCallback(v.__qtFrameCbId) } catch (e) { /* 忽略 */ }
+  }
+  v.__qtFrameCbId = 0
+  v.__qtFramePending = false
+}
+
 function onDataFrame(e) {
-  // canplay 而不是 loadeddata：后者在签名失效、正在重签时也可能短暂触发，
-  // 一收封面就会看到"旧流首帧 → 新流首帧"连续两跳
-  frameReady.value = true
+  // 只在浏览器真的把一帧画面送到屏幕后才收起封面（requestVideoFrameCallback）。
+  // 旧逻辑在 canplay 就立刻隐藏封面：Android WebView 此时还没绘制首帧，会把 <video>
+  // 自带的灰色默认海报（巨大的播放图标）露出来——用户截图里的那块灰图就是它。
   emit('loadeddata', e)
+  const v = videoEl.value || (e && e.target)
+  if (!v) { frameReady.value = true; return }
+  if (frameReady.value || v.__qtFramePending) return
+  if (typeof v.requestVideoFrameCallback === 'function') {
+    v.__qtFramePending = true
+    try {
+      v.__qtFrameCbId = v.requestVideoFrameCallback(() => {
+        v.__qtFrameCbId = 0
+        v.__qtFramePending = false
+        frameReady.value = true
+      })
+    } catch (err) {
+      v.__qtFramePending = false
+      frameReady.value = true
+    }
+  } else {
+    frameReady.value = true
+  }
+}
+
+/** 用户点播放后画面必然已出帧；即使 WebView 不支持 requestVideoFrameCallback 也要收起封面 */
+function onPlayingFrame() {
+  frameReady.value = true
 }
 
 // player 必须在下面两个 watch 之前建好：watch 的 getter 是当场执行的，
@@ -108,11 +141,10 @@ const player = usePlayerCore(videoEl, () => props.source)
 // 重试/重签期间（有 hint）重新盖回封面，把中间过程藏起来
 watch(() => player.state.hint, (h) => { if (h) frameReady.value = false })
 
-// 换源（重签成功）时只有当画面真的没了才重新露出封面：
-// 否则会在已经出画的视频上再盖一次封面，表现为「封面→画面→又变封面→又画面」
-watch(() => props.source && props.source.src, () => {
-  const v = videoEl.value
-  if (!v || v.readyState < 2) frameReady.value = false
+// 换源（切换帖子等）时重置封面状态；hlsSource 没有 .src，必须用 .url 才会触发
+watch(() => props.source && props.source.url, () => {
+  clearFrameCallback(videoEl.value)
+  frameReady.value = false
 })
 
 /* ---------- 插件注册点 ---------- */
@@ -331,6 +363,20 @@ defineExpose({ player })
   z-index: 1;
 }
 .qtp-cover-hide { opacity: 0; }
+/* 全屏时铺满屏幕并去掉外框圆角；横屏视频由原生壳解锁方向后才能真正铺满 */
+.qtp:fullscreen,
+.qtp:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0 !important;
+  background: #000;
+}
+.qtp:fullscreen .qtp-video,
+.qtp:-webkit-full-screen .qtp-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 /* 控制条淡出时连光标一起藏起来（只影响指针样式，不动任何盒子） */
 .qtp-hidden { cursor: none; }
 .qtp-video {

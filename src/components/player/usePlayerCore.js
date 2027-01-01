@@ -87,6 +87,26 @@ export function usePlayerCore(videoRef, getSource) {
   function setVolume(x) { const v = el(); if (!v) return; v.volume = Math.max(0, Math.min(1, x)); state.volume = v.volume; v.muted = v.volume === 0 }
   function toggleMute() { const v = el(); if (!v) return; v.muted = !v.muted; state.muted = v.muted }
   function setRate(r) { const v = el(); if (!v) return; v.playbackRate = r; state.rate = r }
+  /** 通知 Android 原生壳：横屏视频全屏时应切到横屏，竖屏视频保持竖屏（浏览器里无此桥接，静默跳过） */
+  function notifyNativeOrientation(v) {
+    try {
+      const native = typeof window !== 'undefined' ? window.QToolsMrdsNative : null
+      if (!native || typeof native.setFullscreenOrientation !== 'function') return
+      let mode = 'sensor'
+      if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+        mode = v.videoWidth > v.videoHeight ? 'landscape' : 'portrait'
+      } else if (v) {
+        // 元数据还没到时按播放器外框比例判断（外框已按库里的 video_ratios 撑好尺寸）
+        const target = v.closest('.qtp') || v
+        const rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null
+        if (rect && rect.width > 0 && rect.height > 0) {
+          mode = rect.width > rect.height ? 'landscape' : 'portrait'
+        }
+      }
+      native.setFullscreenOrientation(mode)
+    } catch (e) { /* 原生壳旧版本没有该方法，忽略 */ }
+  }
+
   async function toggleFullscreen() {
     const v = el()
     if (!v) return
@@ -94,9 +114,20 @@ export function usePlayerCore(videoRef, getSource) {
     if (d.fullscreenElement || d.webkitFullscreenElement) {
       (d.exitFullscreen || d.webkitExitFullscreen || (() => {})).call(d)
     } else {
+      notifyNativeOrientation(v)
       const target = v.closest('.qtp') || v
       const fn = target.requestFullscreen || target.webkitRequestFullscreen
-      if (fn) await fn.call(target)
+      if (fn) {
+        try {
+          await fn.call(target)
+        } catch (e) {
+          // 个别 WebView 只允许对 <video> 本身请求全屏；退回 video 元素重试一次
+          try { await fn.call(v) } catch (e2) { /* 忽略 */ }
+        }
+      } else if (typeof v.webkitEnterFullscreen === 'function') {
+        // 老 WebView 没有 Element.requestFullscreen，用原生视频全屏兜底（仍会走 onShowCustomView）
+        try { v.webkitEnterFullscreen() } catch (e) { /* 忽略 */ }
+      }
     }
   }
 

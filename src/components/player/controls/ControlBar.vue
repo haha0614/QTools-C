@@ -1,5 +1,5 @@
 <template>
-  <div class="qtp-bar" :class="{ 'qtp-bar-hidden': hidden }">
+  <div class="qtp-bar" :class="{ 'qtp-bar-hidden': hidden, 'qtp-bar-fs': player.state.fullscreen }">
     <button type="button" class="qtp-btn" :title="player.state.playing ? '暂停' : '播放'" @click="player.toggle()">
       <span class="qtp-ico">{{ player.state.playing ? '❚❚' : '▶' }}</span>
     </button>
@@ -408,4 +408,10 @@ function onScrub(e) { props.player.seek(Number(e.target.value)) }
 .qtp-btn { min-width: 24px; height: 24px; padding: 0 5px; }
 .qtp-btn-plugin .qtp-btn-label { display: none; }
 .qtp-time { font-size: 11.5px; }
+/* 全屏时避开刘海/手势条：横屏左右安全区 + 竖屏底部安全区，避免控件贴边被系统栏盖住 */
+.qtp-bar.qtp-bar-fs {
+  padding-left: calc(8px + env(safe-area-inset-left, 0px));
+  padding-right: calc(8px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+}
 </style>
