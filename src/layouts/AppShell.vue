@@ -265,19 +265,6 @@ const currentToolCategory = computed(() => {
   return typeof raw === 'string' && isKnownCategory(raw) ? raw : 'all'
 })
 
-// 2027-01-01 子项选中底滑块：选中底不再画在子项自身上，而是单独一层绝对定位指示块，
-// 点击侧栏子项切换分类时 transform 从旧子项滑到新子项（子项高 30px + gap 2px = 32px 步进，与 CSS 对应）
-const toolCategoryIndicatorIndex = computed(() =>
-  toolCategoryItems.value.findIndex((item) => item.key === currentToolCategory.value)
-)
-const toolCategoryIndicatorStyle = computed(() => {
-  const idx = toolCategoryIndicatorIndex.value
-  return {
-    transform: `translateY(${Math.max(0, idx) * 32}px)`,
-    opacity: idx >= 0 ? 1 : 0
-  }
-})
-
 // 子项默认收起；点「工具」文字/图标本身切换展开/收起（纯按钮，不跳页、无箭头）；
 // 直接深链 /tools 或 /tools?category=xxx 时自动展开，保证当前选中的子项看得见
 const toolsExpanded = ref(false)
@@ -292,9 +279,11 @@ watch(
   { immediate: true }
 )
 
-/* ================================================================ 一级导航选中底滑块（2027-01-01） */
-// 首页 / 去水印 / 每日大赛 等一级导航共用一层绝对定位滑块：点击切换时 transform 滑到新选中项。
-// 工具（展开/收起按钮）在 /tools 时选中感交给子项滑块，不占一级滑块（activePrimaryKey 为空 → 滑块隐藏）。
+/* ================================================================ 侧栏统一选中滑块（2027-01-01） */
+// 一级与二级共用同一层绝对定位滑块（2027-01-01 晚：从此前「一级/二级各一层」合并为一层）：
+//   - 一级（首页 / 去水印 / 每日大赛 / /tools 且子项收起时的「工具」父项）：浮层白底 + 1px 内描边、圆角 10、高 38；
+//   - 二级（/tools 且子项展开时的当前分类子项）：主色浅底小胶囊、圆角 7、高 30、左缩进 26；
+// 在两级之间切换时同一元素滑动 + 变形（位置/宽高/圆角/底色/描边一起过渡），不再是两层各自淡入淡出。
 const activePrimaryKey = computed(() => {
   for (const group of navGroups.value) {
     for (const item of group.items) {
@@ -305,107 +294,156 @@ const activePrimaryKey = computed(() => {
   return ''
 })
 
-const navRef = ref(null)
-const primaryIndicator = ref({ x: 0, y: 0, w: 0, h: 0, visible: false })
-const primaryIndicatorFollowing = ref(false) // 跟随布局变化（展开/收起工具、折叠侧栏、窗口缩放）时关掉位移过渡，逐帧贴住目标，避免滞后
-const primaryIndicatorStyle = computed(() => ({
-  transform: `translate3d(${primaryIndicator.value.x}px, ${primaryIndicator.value.y}px, 0)`,
-  width: `${primaryIndicator.value.w}px`,
-  height: `${primaryIndicator.value.h}px`,
-  opacity: primaryIndicator.value.visible ? 1 : 0
-}))
-
-let primaryFollowRaf = null
-let primaryFollowUntil = 0
-let primaryFirstPlacementDone = false
-
-function stopPrimaryFollow() {
-  if (primaryFollowRaf !== null) {
-    cancelAnimationFrame(primaryFollowRaf)
-    primaryFollowRaf = null
-  }
-  primaryFollowUntil = 0
-  if (primaryIndicatorFollowing.value) primaryIndicatorFollowing.value = false
-}
-
-function syncPrimaryIndicator() {
-  const nav = navRef.value
-  if (!nav) return
-  // 一级导航里只有真正的页面入口带 .is-active（工具按钮用 .is-section-active，子项用 .qt-rail__subitem）
-  const target = nav.querySelector('.qt-rail__link.is-active')
-  const cur = primaryIndicator.value
-  if (!target) {
-    if (cur.visible) primaryIndicator.value = { ...cur, visible: false }
-    return
-  }
-  const navRect = nav.getBoundingClientRect()
-  const targetRect = target.getBoundingClientRect()
-  primaryIndicator.value = {
-    x: Math.round(targetRect.left - navRect.left + nav.scrollLeft),
-    y: Math.round(targetRect.top - navRect.top + nav.scrollTop),
-    w: Math.round(targetRect.width),
-    h: Math.round(targetRect.height),
-    visible: true
-  }
-}
-
-// 在 duration 毫秒内逐帧同步（用于展开/收起工具子项、折叠侧栏等目标位置会连续变化的场景）
-function followPrimaryIndicator(duration = 320) {
-  stopPrimaryFollow()
-  if (!activePrimaryKey.value) return
-  primaryIndicatorFollowing.value = true
-  primaryFollowUntil = performance.now() + duration
-  const step = () => {
-    syncPrimaryIndicator()
-    if (performance.now() < primaryFollowUntil) {
-      primaryFollowRaf = requestAnimationFrame(step)
-    } else {
-      primaryFollowRaf = null
-      primaryIndicatorFollowing.value = false
-      syncPrimaryIndicator()
+const activeSelection = computed(() => {
+  // /tools 页：子项展开且当前分类在侧栏列表里 → 二级子项；否则落回一级「工具」父项
+  if (currentToolCategory.value) {
+    const idx = toolCategoryItems.value.findIndex((item) => item.key === currentToolCategory.value)
+    if (toolsExpanded.value && idx >= 0) {
+      return { key: `cat:${currentToolCategory.value}`, mode: 'secondary', branch: false, categoryIndex: idx }
     }
+    return { key: 'branch:tools', mode: 'primary', branch: true, categoryIndex: -1 }
   }
-  primaryFollowRaf = requestAnimationFrame(step)
-}
-
-// 路由切换：等 DOM 的选中类更新后重新量目标位置，滑块用 CSS transform 过渡滑过去
-watch(activePrimaryKey, async () => {
-  stopPrimaryFollow()
-  await nextTick()
-  syncPrimaryIndicator()
+  if (activePrimaryKey.value) {
+    return { key: `nav:${activePrimaryKey.value}`, mode: 'primary', branch: false, categoryIndex: -1 }
+  }
+  return { key: '', mode: '', branch: false, categoryIndex: -1 }
 })
 
-// 工具子项展开/收起（0.24s）与侧栏折叠（0.18s）期间，目标导航项位置/宽度在变，逐帧贴住
-watch(toolsExpanded, () => followPrimaryIndicator(340))
-watch(railCollapsed, () => followPrimaryIndicator(260))
+const navRef = ref(null)
+const selectionIndicator = ref({ x: 0, y: 0, w: 0, h: 0, visible: false })
+const selectionIndicatorFollowing = ref(false) // 布局连续变化（展开/收起工具、折叠侧栏、窗口缩放）时关掉位移/尺寸过渡，逐帧贴住目标
+const selectionIndicatorSecondary = computed(() => activeSelection.value.mode === 'secondary')
+const selectionIndicatorStyle = computed(() => ({
+  transform: `translate3d(${selectionIndicator.value.x}px, ${selectionIndicator.value.y}px, 0)`,
+  width: `${selectionIndicator.value.w}px`,
+  height: `${selectionIndicator.value.h}px`,
+  opacity: selectionIndicator.value.visible ? 1 : 0
+}))
+
+// 展开态二级子项的固定几何（与 CSS 对应）：首页 38 + 工具按钮 38 = 76；子项首项 margin-top 3 → 79；
+// 子项高 30 + gap 2 = 32 步进；左缩进 26；宽 = nav 内容宽 - 26。实测 6 个分类与 DOM rect 完全一致。
+const SUB_ITEM_TOP = 79
+const SUB_ITEM_STEP = 32
+const SUB_ITEM_LEFT = 26
+const SUB_ITEM_HEIGHT = 30
+
+let selectionFollowRaf = null
+let selectionFollowUntil = 0
+let selectionFirstPlacementDone = false
+
+function stopSelectionFollow() {
+  if (selectionFollowRaf !== null) {
+    cancelAnimationFrame(selectionFollowRaf)
+    selectionFollowRaf = null
+  }
+  selectionFollowUntil = 0
+  if (selectionIndicatorFollowing.value) selectionIndicatorFollowing.value = false
+}
+
+function syncSelectionIndicator() {
+  const nav = navRef.value
+  if (!nav) return
+  const sel = activeSelection.value
+  const cur = selectionIndicator.value
+  let rect = null
+  if (sel.mode === 'secondary') {
+    // 二级位置直接按公式算：子项展开/收起动画中 flex 子项高度会被压扁、实时光标 rect 会抖，
+    // 而完全展开后的 DOM 位置与公式严格相等（79 + idx*32 / 26 / nav 宽-26 / 30）
+    rect = {
+      x: SUB_ITEM_LEFT,
+      y: SUB_ITEM_TOP + sel.categoryIndex * SUB_ITEM_STEP,
+      w: Math.max(0, Math.round(nav.clientWidth - SUB_ITEM_LEFT)),
+      h: SUB_ITEM_HEIGHT
+    }
+  } else if (sel.mode === 'primary') {
+    // 一级目标用 DOM 实测（工具父项用按钮的 data-testid；其余一级入口用 .is-active）
+    const target = sel.branch
+      ? nav.querySelector('[data-testid="rail-tools-toggle"]')
+      : nav.querySelector('.qt-rail__link.is-active')
+    if (target) {
+      const navRect = nav.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      rect = {
+        x: Math.round(targetRect.left - navRect.left + nav.scrollLeft),
+        y: Math.round(targetRect.top - navRect.top + nav.scrollTop),
+        w: Math.round(targetRect.width),
+        h: Math.round(targetRect.height)
+      }
+    }
+  }
+  if (!rect) {
+    if (cur.visible) selectionIndicator.value = { ...cur, visible: false }
+    return
+  }
+  selectionIndicator.value = { ...rect, visible: true }
+}
+
+// 在 duration 毫秒内逐帧同步（目标位置因展开子项 / 折叠侧栏而连续变化时用）
+function followSelectionIndicator(duration = 320) {
+  stopSelectionFollow()
+  if (!activeSelection.value.key) return
+  selectionIndicatorFollowing.value = true
+  selectionFollowUntil = performance.now() + duration
+  const step = () => {
+    syncSelectionIndicator()
+    if (performance.now() < selectionFollowUntil) {
+      selectionFollowRaf = requestAnimationFrame(step)
+    } else {
+      selectionFollowRaf = null
+      selectionIndicatorFollowing.value = false
+      syncSelectionIndicator()
+    }
+  }
+  selectionFollowRaf = requestAnimationFrame(step)
+}
+
+// 选中目标变化（一级↔一级、二级↔二级、一级↔二级、进入/离开 /tools、/tools 内展开状态改变）：
+// 等 DOM 更新后重新定位，同一层滑块用 CSS 过渡滑过去并变形
+watch(
+  () => activeSelection.value.key,
+  async () => {
+    stopSelectionFollow()
+    await nextTick()
+    syncSelectionIndicator()
+  }
+)
+
+// 不在 /tools 时，展开/收起工具子项会推动下方「去水印 / 每日大赛」的位置，逐帧跟随；
+// 在 /tools 时展开/收起本身就在「工具父项(一级) ↔ 子项(二级)」之间切选中目标，交给上面的 key watcher 做变形滑动
+watch(toolsExpanded, () => {
+  if (currentToolCategory.value) return
+  followSelectionIndicator(340)
+})
+// 侧栏 176↔64 折叠、窗口缩放会改变滑块宽度（及可能的位置），同样逐帧贴住
+watch(railCollapsed, () => followSelectionIndicator(260))
 watch(
   () => toolAccessState.loaded,
   async () => {
     await nextTick()
-    if (activePrimaryKey.value) syncPrimaryIndicator()
+    syncSelectionIndicator()
   }
 )
 
-function onPrimaryIndicatorResize() {
-  if (activePrimaryKey.value) followPrimaryIndicator(180)
+function onSelectionIndicatorResize() {
+  if (activeSelection.value.key) followSelectionIndicator(180)
 }
 
 onMounted(async () => {
   await nextTick()
-  // 首次落位不要从 (0,0) 飞过来：先关掉位移过渡，直接放到目标处，再恢复后续切换的滑动过渡
-  if (!primaryFirstPlacementDone) {
-    primaryIndicatorFollowing.value = true
-    syncPrimaryIndicator()
+  // 首次落位不要从 (0,0) 飞过来：先关掉位移过渡，直接放到目标处，再恢复后续切换的过渡
+  if (!selectionFirstPlacementDone) {
+    selectionIndicatorFollowing.value = true
+    syncSelectionIndicator()
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        primaryFirstPlacementDone = true
-        primaryIndicatorFollowing.value = false
+        selectionFirstPlacementDone = true
+        selectionIndicatorFollowing.value = false
       })
     })
   } else {
-    syncPrimaryIndicator()
+    syncSelectionIndicator()
   }
-  window.addEventListener('resize', onPrimaryIndicatorResize)
+  window.addEventListener('resize', onSelectionIndicatorResize)
 })
 
 /**
@@ -536,8 +574,8 @@ watch(
 onBeforeUnmount(() => {
   if (rafId !== null) cancelAnimationFrame(rafId)
   if (hashTimer) clearTimeout(hashTimer)
-  stopPrimaryFollow()
-  window.removeEventListener('resize', onPrimaryIndicatorResize)
+  stopSelectionFollow()
+  window.removeEventListener('resize', onSelectionIndicatorResize)
   window.removeEventListener('keydown', onKeydown)
   unlockBodyScroll()
 })
@@ -634,12 +672,6 @@ onBeforeUnmount(() => {
                   aria-label="工具分类"
                   :aria-hidden="!toolsExpanded"
                 >
-                  <!-- 选中底滑块：仅一层，切子项时滑过去；子项自身只负责文字/交互 -->
-                  <span
-                    class="qt-rail__subnav-indicator"
-                    :style="toolCategoryIndicatorStyle"
-                    aria-hidden="true"
-                  />
                   <RouterLink
                     v-for="cat in toolCategoryItems"
                     :key="cat.key"
@@ -683,11 +715,14 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <!-- 一级导航选中底滑块：位置/尺寸由 JS 按当前 .is-active 一级入口测量（见脚本 primaryIndicatorStyle） -->
+        <!-- 侧栏统一选中滑块（一级/二级共用一层）：位置/尺寸由 JS 驱动，见脚本 selectionIndicatorStyle -->
         <span
           class="qt-rail__nav-indicator"
-          :class="{ 'is-following': primaryIndicatorFollowing }"
-          :style="primaryIndicatorStyle"
+          :class="{
+            'is-following': selectionIndicatorFollowing,
+            'is-secondary': selectionIndicatorSecondary
+          }"
+          :style="selectionIndicatorStyle"
           aria-hidden="true"
         />
       </nav>
@@ -981,7 +1016,10 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-/* 2027-01-01 一级导航选中底滑块：与旧 .qt-rail__link.is-active 同款浮层底 + 1px 内描边，切一级入口时位移滑动 */
+/* 2027-01-01 侧栏统一选中滑块（一级/二级共用一层）：
+   一级 = 浮层白底 + 1px 内描边 + 圆角 10 + 高 38（与旧 .qt-rail__link.is-active 同款）；
+   二级 = .is-secondary：主色浅底小胶囊 + 圆角 7 + 高 30 + 左缩进 26（等效旧子项选中底）。
+   切路由 / 切分类 / 一级↔二级 / /tools 内展开收起时，同一元素位移 + 宽高 + 底色/圆角/描边一起过渡 */
 .qt-rail__nav-indicator {
   position: absolute;
   top: 0;
@@ -994,12 +1032,19 @@ onBeforeUnmount(() => {
   opacity: 0;
   transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1),
     width 0.26s cubic-bezier(0.22, 0.61, 0.36, 1),
-    height 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.16s ease;
+    height 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.16s ease,
+    background-color 0.22s ease, border-radius 0.22s ease, box-shadow 0.22s ease;
   will-change: transform;
+}
+.qt-rail__nav-indicator.is-secondary {
+  border-radius: 7px;
+  background-color: var(--qt-primary-soft);
+  box-shadow: none;
 }
 /* 目标位置因展开/收起子项、折叠侧栏、缩放而连续变化时：关掉位移/尺寸过渡，逐帧贴住目标 */
 .qt-rail__nav-indicator.is-following {
-  transition: opacity 0.16s ease;
+  transition: opacity 0.16s ease, background-color 0.22s ease, border-radius 0.22s ease,
+    box-shadow 0.22s ease;
 }
 /* 一级导航的选中底改由滑块承载，链接自身透明（页脚 .qt-rail__link.is-active 不在此范围，保持原样） */
 .qt-rail__nav .qt-rail__link.is-active,
@@ -1067,22 +1112,8 @@ onBeforeUnmount(() => {
     background-color: var(--qt-border);
   }
 }
-/* 选中底滑块：位置由 JS 按 active index * 32px（30 高 + 2 gap）算 translateY，top 3px 对齐首项 margin-top。
-   宽度与子项 pill 一致（left 26px 起，不盖 20px 处引导线），切分类时平滑滑动 */
-.qt-rail__subnav-indicator {
-  position: absolute;
-  top: 3px;
-  left: 26px;
-  right: 0;
-  z-index: 0;
-  height: 30px;
-  border-radius: 7px;
-  background-color: var(--qt-primary-soft);
-  pointer-events: none;
-  opacity: 0;
-  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.16s ease;
-  will-change: transform;
-}
+/* 选中底滑块在 .qt-rail__nav-indicator.is-secondary（位置由 JS 按公式 79 + idx*32 / 左 26 / nav 宽-26 / 高 30 计算），
+   它和一级/二级共用同一层，不再有独立的子项滑块元素 */
 .qt-rail__subitem {
   position: relative;
   z-index: 1;
@@ -1103,8 +1134,7 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   transition: background-color 0.16s, color 0.16s;
 
-  /* 上下留白放在子项 margin 上：subnav 自身 padding 为 0，收起 0fr 时高度才能严格为 0。
-     用 first-of-type/last-of-type 而不是 first-child（subnav 里第一个孩子是绝对定位的滑块 span） */
+  /* 上下留白放在子项 margin 上：subnav 自身 padding 为 0，收起 0fr 时高度才能严格为 0 */
   &:first-of-type {
     margin-top: 3px;
   }
@@ -1123,7 +1153,7 @@ onBeforeUnmount(() => {
     outline-offset: -2px;
   }
 
-  /* 选中底由 .qt-rail__subnav-indicator 滑动滑块承担，子项自身不再画底色，只变文字颜色/字重 */
+  /* 选中底由统一滑块 .qt-rail__nav-indicator.is-secondary 承担，子项自身不再画底色，只变文字颜色/字重 */
   &.is-active,
   &.is-active:hover {
     background-color: transparent;
@@ -1563,7 +1593,6 @@ onBeforeUnmount(() => {
 /* 系统开启「减少动态效果」时不做展开/收起过渡 */
 @media (prefers-reduced-motion: reduce) {
   .qt-rail__subnav-wrap,
-  .qt-rail__subnav-indicator,
   .qt-rail__nav-indicator {
     transition: none;
   }
