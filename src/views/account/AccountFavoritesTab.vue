@@ -6,21 +6,26 @@
   目前只有这两类收藏；资源 / Skill / 文章收藏暂未开放，不展示假数据。
 -->
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import AccountSubTabs from './AccountSubTabs.vue'
 import AccountVideoList from './AccountVideoList.vue'
 import AccountToolList from './AccountToolList.vue'
+import { useToolAccess } from '@/composables/useToolAccess'
 
 const SUB_TABS = [
   { key: 'tools', label: '工具' },
   { key: 'videos', label: '视频' }
 ]
 const sub = ref('tools')
+// 2027-01-01 工具可见权限：每日大赛不可见时，「视频」子 tab 与空态里的「去每日大赛看看」入口一并收起
+const { state: toolAccessState } = useToolAccess()
+const mrdsVisible = computed(() => !toolAccessState.loaded || toolAccessState.routes.includes('/tool/mrds'))
+const subTabs = computed(() => SUB_TABS.filter((t) => t.key !== 'videos' || mrdsVisible.value))
 </script>
 
 <template>
   <div class="acct-tab-body fav-tab" data-testid="favorites-tab">
-    <AccountSubTabs v-model="sub" :tabs="SUB_TABS" />
+    <AccountSubTabs v-model="sub" :tabs="subTabs" />
 
     <AccountVideoList
       v-if="sub === 'videos'"
@@ -32,7 +37,7 @@ const sub = ref('tools')
       time-label="收藏于"
       empty-title="暂无收藏"
       empty-desc="在每日大赛里点卡片右上角的 ☆ 收藏后，会出现在这里。"
-      link-to="/tool/mrds"
+      :link-to="mrdsVisible ? '/tool/mrds' : ''"
       link-text="去每日大赛看看"
     />
 

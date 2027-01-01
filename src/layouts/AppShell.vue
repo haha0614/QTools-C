@@ -49,6 +49,8 @@ import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useAccountDialog } from '@/composables/useAccountDialog'
 // P5.77：后端可用性探测（模块级单例，全站共享 online/degraded/offline）
 import { useBackendHealth } from '@/composables/useBackendHealth'
+// 2027-01-01 工具可见权限：侧栏里指向 /tool/* 的入口必须按可见清单隐藏（无权限 = 完全不可见）
+import { useToolAccess } from '@/composables/useToolAccess'
 
 const route = useRoute()
 const router = useRouter()
@@ -74,6 +76,10 @@ const {
   start: startBackendProbe
 } = useBackendHealth()
 startBackendProbe()
+
+// 可见工具清单：AppShell 是全站外壳，在这里拉一次，侧栏 / 个人中心等入口共用（useToolAccess 内部单例只请求一次）
+const { state: toolAccessState, ensureVisibleTools } = useToolAccess()
+ensureVisibleTools()
 
 // 禁用态的统一提示文案（在线服务入口的 title / 占位页共用）
 const LOCKED_HINT = '后端服务暂不可用'
@@ -201,6 +207,25 @@ const NAV_GROUPS = [
     ]
   }
 ]
+
+/**
+ * 2027-01-01 工具可见权限：侧栏工具入口的隐藏判定。
+ *   - 只有指向 /tool/* 的条目才受可见清单约束（首页 / 全部工具 永远显示）；
+ *   - 清单已加载（loaded=true）：不在 routes 里 → 整项不渲染（不是禁用置灰，也不留占位）；
+ *   - 清单没拿到（接口失败 / 后端挂）：照旧显示，交给路由守卫的未开放页 / 后端 403 兜底——
+ *     不在这里用静态表冒充可见清单。
+ */
+function isToolEntryHidden(item) {
+  const to = String((item && item.to) || '')
+  if (!to.startsWith('/tool/')) return false
+  if (!toolAccessState.loaded) return false
+  return !toolAccessState.routes.includes(to)
+}
+
+// 模板实际渲染的导航（过滤后的 NAV_GROUPS；空分组不渲染）
+const navGroups = computed(() => NAV_GROUPS
+  .map((group) => ({ ...group, items: group.items.filter((item) => !isToolEntryHidden(item)) }))
+  .filter((group) => group.items.length > 0))
 
 // 当前路径归一化：去掉结尾多余斜杠（/tools/ → /tools），根路径保持 '/'
 const normalizedPath = computed(() => {
@@ -408,7 +433,7 @@ onBeforeUnmount(() => {
       </RouterLink>
 
       <nav id="qt-rail-nav" class="qt-rail__nav" aria-label="主导航">
-        <div v-for="group in NAV_GROUPS" :key="group.title" class="qt-rail__group">
+        <div v-for="group in navGroups" :key="group.title" class="qt-rail__group">
           <template v-for="item in group.items" :key="item.to">
             <!-- 在线服务 + 后端 offline：渲染成真正的 <button disabled>（没有 href，键盘也进不去），
                  title 给出原因；图标与文字位置保持不变，解锁时不会跳动 -->
