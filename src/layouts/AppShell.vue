@@ -479,8 +479,8 @@ onBeforeUnmount(() => {
             <div v-if="item.expandable === 'tool-categories'" class="qt-rail__branch">
               <button
                 type="button"
-                class="qt-rail__link qt-rail__link--button"
-                :class="{ 'is-section-active': isActive(item) }"
+                class="qt-rail__link qt-rail__link--button qt-rail__link--branch"
+                :class="{ 'is-section-active': isActive(item), 'is-expanded': toolsExpanded }"
                 :aria-expanded="toolsExpanded"
                 aria-controls="qt-rail-tool-cats"
                 :title="item.label"
@@ -490,23 +490,30 @@ onBeforeUnmount(() => {
                 <el-icon class="qt-rail__icon" :size="18"><component :is="item.icon" /></el-icon>
                 <span class="qt-rail__label">{{ item.label }}</span>
               </button>
+              <!-- 展开/收起用 grid-template-rows 0fr↔1fr 做高度动画；收起态 inert + aria-hidden，键盘和点击都进不去 -->
               <div
-                v-show="toolsExpanded"
-                id="qt-rail-tool-cats"
-                class="qt-rail__subnav"
-                role="group"
-                aria-label="工具分类"
+                class="qt-rail__subnav-wrap"
+                :class="{ 'is-open': toolsExpanded }"
+                :inert="!toolsExpanded"
               >
-                <RouterLink
-                  v-for="cat in toolCategoryItems"
-                  :key="cat.key"
-                  class="qt-rail__subitem"
-                  :class="{ 'is-active': currentToolCategory === cat.key }"
-                  :to="cat.to"
-                  :title="cat.label"
+                <div
+                  id="qt-rail-tool-cats"
+                  class="qt-rail__subnav"
+                  role="group"
+                  aria-label="工具分类"
+                  :aria-hidden="!toolsExpanded"
                 >
-                  {{ cat.label }}
-                </RouterLink>
+                  <RouterLink
+                    v-for="cat in toolCategoryItems"
+                    :key="cat.key"
+                    class="qt-rail__subitem"
+                    :class="{ 'is-active': currentToolCategory === cat.key }"
+                    :to="cat.to"
+                    :title="cat.label"
+                  >
+                    {{ cat.label }}
+                  </RouterLink>
+                </div>
               </div>
             </div>
             <template v-else>
@@ -826,6 +833,22 @@ onBeforeUnmount(() => {
 }
 
 /* 2027-01-01 工具 · 分类子项：「工具」是纯展开/收起按钮（无箭头），子项缩进（文字与父项标题左对齐：12+18+10=40px） */
+/* 2027-01-01 加层级与动画：父项 14px/600 常驻主文本色（展开或所在分区时图标主色），子项 12.5px/400 次要色，
+   左侧加一条竖向引导线（对齐父项图标中心 21px）；展开/收起用 grid-template-rows 0fr↔1fr 过渡 */
+.qt-rail__link.qt-rail__link--branch {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  color: var(--qt-text-primary);
+}
+.qt-rail__link--branch .qt-rail__icon {
+  color: var(--qt-text-secondary);
+  transition: color 0.16s;
+}
+.qt-rail__link--branch.is-expanded .qt-rail__icon,
+.qt-rail__link--branch.is-section-active .qt-rail__icon {
+  color: var(--qt-primary);
+}
 /* 当前在工具页（含分类子页）时：「工具」父项不做整块高亮，只保留「所在分区」的主色图标 + 加粗，选中感交给子项 */
 .qt-rail__link.is-section-active {
   color: var(--qt-text-primary);
@@ -835,27 +858,65 @@ onBeforeUnmount(() => {
     color: var(--qt-primary);
   }
 }
+.qt-rail__subnav-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition: grid-template-rows 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease;
+}
+.qt-rail__subnav-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
 .qt-rail__subnav {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 2px 0 4px;
+  gap: 2px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+
+  /* 竖向引导线：从父项图标下方延伸，标出「这些是工具的子项」 */
+  &::before {
+    content: '';
+    position: absolute;
+    left: 20px;
+    top: 7px;
+    bottom: 11px;
+    width: 1px;
+    border-radius: 1px;
+    background-color: var(--qt-border);
+  }
 }
 .qt-rail__subitem {
   display: flex;
   align-items: center;
   height: 30px;
-  padding: 0 12px 0 40px;
-  border-radius: 8px;
+  /* 26 + 14 = 40px，文字仍与父项标题左对齐；左侧 20px 留给引导线，选中底不盖线 */
+  margin-left: 26px;
+  padding: 0 10px 0 14px;
+  border-radius: 7px;
   color: var(--qt-text-secondary);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   transition: background-color 0.16s, color 0.16s;
+
+  /* 上下留白放在子项 margin 上：subnav 自身 padding 为 0，收起 0fr 时高度才能严格为 0 */
+  &:first-child {
+    margin-top: 3px;
+  }
+
+  &:last-child {
+    margin-bottom: 6px;
+  }
 
   &:hover {
     background-color: var(--qt-bg-subtle);
@@ -1098,7 +1159,7 @@ onBeforeUnmount(() => {
   }
 
   /* 收起态只留一级图标：分类子项藏掉（展开侧栏后状态照旧保留） */
-  .qt-shell.is-collapsed .qt-rail__subnav {
+  .qt-shell.is-collapsed .qt-rail__subnav-wrap {
     display: none;
   }
 
@@ -1299,6 +1360,13 @@ onBeforeUnmount(() => {
     padding-top: 12px;
     /* sticky 工具条让开顶部紧凑条 */
     --media-sticky-top: var(--qt-topbar-h);
+  }
+}
+
+/* 系统开启「减少动态效果」时不做展开/收起过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .qt-rail__subnav-wrap {
+    transition: none;
   }
 }
 </style>
