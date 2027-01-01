@@ -8,7 +8,8 @@
 -->
 <script setup>
 // ========== 依赖引入 ==========
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue' // QTools-C 未装自动导入，图标显式引入
 import { getToolList } from '@/api/tool.js' // GET /toolInfo/list，返回工具数组
 import ToolCard from '@/components/ToolCard.vue'
@@ -16,17 +17,14 @@ import { isOfflineTool } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolFavorites } from '@/composables/useToolFavorites'
 import { shortToolDesc } from '@/utils/toolCopy' // 首页 / 全部工具页共用的短描述
+// 2027-01-01 侧栏「全部工具」分类子项：分类 key / 文案 / 归一规则与侧栏共用一份
+import { TOOL_CATEGORIES, isKnownCategory, resolveToolCategory } from '@/utils/toolCategories'
 
 // ========== 常量 ==========
-// 分类 chips：key 与 normalizeTool 计算出的 category 对应
+// 分类 chips：key 与 normalizeTool 计算出的 category 对应（「全部」+ 标准分类）
 const CATEGORIES = [
   { key: 'all', label: '全部' },
-  { key: 'text', label: '文本' },
-  { key: 'encode', label: '编码' },
-  { key: 'generate', label: '生成' },
-  { key: 'security', label: '安全' },
-  { key: 'dev', label: '开发' },
-  { key: 'media', label: '媒体' }
+  ...TOOL_CATEGORIES
 ]
 
 // 排序选项：默认与首页一致（在线工具排前），另可按最近添加 / 名称
@@ -35,12 +33,6 @@ const SORT_OPTIONS = [
   { key: 'recent', label: '最近添加' },
   { key: 'name', label: '名称' }
 ]
-
-// 后端分类别名 → chips 的 key（每日大赛后端给的是 video，归到 媒体）
-const CATEGORY_ALIAS = { video: 'media' }
-
-// 后端旧数据没有分类字段时按工具 id 兜底映射
-const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media', 10: 'media' }
 
 // 内置兜底数据：接口不可用时使用，id 与后端 tool_info 对齐以便沿用 id → 分类映射
 // 2027-01-01 工具可见权限：只保留 7 个离线工具（纯浏览器运算）。在线工具（去水印 9 / 每日大赛 10）从兜底里拿掉——
@@ -62,8 +54,29 @@ const loadError = ref(false) // 加载失败：渲染提示条
 // 后端可用性单例：offline 时在线服务卡片由 ToolCard 禁用（界面不再显示离线/在线标注）
 const { isOffline: backendOffline } = useBackendHealth()
 const { loadToolFavorites } = useToolFavorites()
+const route = useRoute()
+const router = useRouter()
 const keyword = ref('') // 搜索关键词
-const category = ref('all') // 当前分类
+// 当前分类：从 URL ?category=<key> 初始化，侧栏分类子项 / 分类 chips / 刷新 / 分享都走同一份 query
+const categoryFromQuery = () => {
+  const raw = Array.isArray(route.query.category) ? route.query.category[0] : route.query.category
+  return typeof raw === 'string' && isKnownCategory(raw) ? raw : 'all'
+}
+const category = ref(categoryFromQuery()) // 当前分类
+// 侧栏点分类子项只改 query（同路径），这里跟着同步；点 chips 写回 URL，侧栏高亮随之联动
+watch(
+  () => route.query.category,
+  () => {
+    category.value = categoryFromQuery()
+  }
+)
+const selectCategory = (key) => {
+  category.value = key
+  const query = { ...route.query }
+  if (key === 'all') delete query.category
+  else query.category = key
+  router.replace({ path: '/tools', query })
+}
 const sortBy = ref('default') // 当前排序
 const searchInput = ref(null) // 搜索输入框（/ 聚焦、Esc 清空）
 
@@ -71,13 +84,8 @@ const searchInput = ref(null) // 搜索输入框（/ 聚焦、Esc 清空）
 // 非 Vue Router 管理的地址（外站 URL 或 *.html 静态页）需要整页跳转
 const isStaticRoute = (route) => !!route && (/^https?:\/\//i.test(route) || /\.html?(?:$|[?#])/i.test(route))
 
-// 分类来源：优先用后端字段（video 归到 media）；否则按 id 映射
-const resolveCategory = (item) => {
-  if (item.category) return CATEGORY_ALIAS[item.category] || item.category
-  const byId = CATEGORY_BY_ID[item.id]
-  if (byId) return byId
-  return 'other'
-}
+// 分类来源：优先用后端字段（video 归到 media）；否则按 id 映射（统一规则见 utils/toolCategories.js）
+const resolveCategory = (item) => resolveToolCategory(item)
 
 // 把后台字段映射成视图字段，模板里不再直接依赖接口字段名
 const normalizeTool = (item) => ({
@@ -157,7 +165,7 @@ const countText = computed(() =>
 
 const resetFilters = () => {
   keyword.value = ''
-  category.value = 'all'
+  selectCategory('all')
 }
 
 // 与首页一致的键盘快捷：/ 聚焦搜索，Esc 清空并失焦
@@ -222,7 +230,7 @@ onBeforeUnmount(() => {
         class="chip"
         :class="{ 'is-active': category === item.key }"
         :aria-pressed="category === item.key"
-        @click="category = item.key"
+        @click="selectCategory(item.key)"
       >
         {{ item.label }}
       </button>

@@ -16,10 +16,13 @@
 import { reactive } from 'vue'
 import { getToolList } from '@/api/tool'
 import { normalizeRoute } from '@/utils/serviceCatalog'
+import { resolveToolCategory } from '@/utils/toolCategories'
 
 const state = reactive({
   loaded: false, // 是否拿到过后端成功响应
-  routes: [] // 归一化后的可见工具路由（如 '/tool/json'）
+  routes: [], // 归一化后的可见工具路由（如 '/tool/json'）
+  // 2027-01-01 侧栏分类子项：可见工具的 { route, category }（category 已按 toolCategories 归一）
+  items: []
 })
 
 let pending = null
@@ -53,9 +56,14 @@ export function ensureVisibleTools(opts = {}) {
       // 兼容若依 AjaxResult 包装体（{ code, msg, data: [...] }）与直接数组两种形态
       const list = Array.isArray(raw) ? raw : raw && Array.isArray(raw.data) ? raw.data : null
       if (!list) throw new Error('工具列表返回格式不是数组')
-      state.routes = list
-        .map((item) => normalizeRoute(item && (item.toolRoute || item.tool_route) || ''))
-        .filter(Boolean)
+      const items = list
+        .map((item) => ({
+          route: normalizeRoute(item && (item.toolRoute || item.tool_route) || ''),
+          category: resolveToolCategory(item)
+        }))
+        .filter((item) => item.route)
+      state.items = items
+      state.routes = items.map((item) => item.route)
       state.loaded = true
     } catch (err) {
       console.warn('[qtools] 可见工具清单加载失败（本次导航不按可见性拦截）：', err && err.message)
