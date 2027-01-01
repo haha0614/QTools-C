@@ -63,3 +63,13 @@ export function ownerHeaders() {
 export function hasAccountToken() {
   return Boolean(readToken())
 }
+
+/**
+ * 只带登录态的请求头（有 token 才有 Authorization，没有就是空对象）。
+ * 用途：公开接口也想按账号算（2027-01-01 工具可见权限：/toolInfo/list、/toolInfo/check 带 token
+ * 后端才能返回非公开工具）；不带 X-Ms-Owner，设备键没必要发给公开接口。
+ */
+export function authHeaders() {
+  const token = readToken()
+  return token ? { Authorization: 'Bearer ' + token } : {}
+}

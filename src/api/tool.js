@@ -5,19 +5,38 @@
  */
 import request from '@/utils/request'
 import { FALLBACK_TOOL_IDS } from '@/utils/constants'
-import { ownerHeaders } from '@/utils/webOwner'
+import { ownerHeaders, authHeaders } from '@/utils/webOwner'
 
 /**
- * 查询全部工具
- * 后端：GET /api/toolInfo/list
+ * 查询当前账号可见的工具列表
+ * 后端：GET /api/toolInfo/list（2027-01-01 起按 app token 过滤：公开 / 登录可见 / 指定用户白名单）
  * 返回：工具数组，元素字段 { id, tool_name, tool_desc, tool_route, icon, sort }
+ * 注意：必须带 Authorization（有登录态时），否则后端只能按匿名返回「公开」工具。
  * @param {boolean} [silent=false] 为 true 时请求失败不弹提示
  */
 export function getToolList(silent = false) {
   return request({
     url: '/toolInfo/list',
     method: 'get',
+    headers: authHeaders(),
     silent
+  })
+}
+
+/**
+ * 判定当前账号对某个工具路由是否可用（2027-01-01 工具可见权限）
+ * 后端：GET /api/toolInfo/check?route=/tool/xxx
+ * 返回 data：{ allowed, reason: 'allowed'|'need_login'|'no_permission'|'disabled'|'not_found', message, toolName }
+ * 用途：「未开放 / 需登录」提示页区分原因（路由守卫只负责拦下不在可见清单里的路由）。
+ * @param {string} route 工具路由（如 /tool/mrds）
+ */
+export function checkToolAccess(route) {
+  return request({
+    url: '/toolInfo/check',
+    method: 'get',
+    params: { route },
+    headers: authHeaders(),
+    silent: true
   })
 }
 

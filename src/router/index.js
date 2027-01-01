@@ -17,6 +17,8 @@ import { hasFreshMrdsListState } from '@/utils/mrdsListState'
 import { useAppAuth } from '@/composables/useAppAuth'
 // 个人中心弹窗 tab 归一（?account=<tab>；旧 tab=points 统一落到 history）
 import { normalizeAccountTab } from '@/utils/accountTabs'
+// 2027-01-01 工具可见权限：/tool/* 路由守卫要对照「当前账号可见工具清单」
+import { ensureVisibleTools, baseToolRoute } from '@/composables/useToolAccess'
 
 const routes = [
   {
@@ -100,6 +102,14 @@ const routes = [
         component: () => import('../views/tool/MrdsPostPage.vue'),
         meta: { title: '条目详情' }
       },
+      {
+        // 2027-01-01 工具可见权限：路由守卫拦下不在可见清单里的 /tool/* 后落到这里
+        // （本页自己调 /toolInfo/check 区分「需登录 / 未授权 / 已停用」；允许后自动回跳原地址）
+        path: 'tool-unavailable',
+        name: 'ToolUnavailable',
+        component: () => import('../views/ToolUnavailable.vue'),
+        meta: { title: '工具暂不可用' }
+      },
 
       // ---------- 个人中心（m05094：/me 整页已取消，改为全站居中弹窗 components/AccountDialog.vue） ----------
       // 弹窗由当前路径的 ?account=profile|messages|favorites|history|security 驱动（见 composables/useAccountDialog.js）；
@@ -178,6 +188,17 @@ router.beforeEach(async (to) => {
   // 需登录的页面：无 token 时带上回跳地址去登录页
   if (to.meta.requiresAuth && !state.token) {
     return { path: '/login', query: { redirect: to.fullPath } }
+  }
+
+  // 2027-01-01 工具可见权限：/tool/*（含 /tool/mrds/post/:id 深链）必须在当前账号的可见清单里，
+  // 否则跳「未开放」提示页（由该页调 /toolInfo/check 区分「需登录」和「没授权」）。
+  // 清单拉取失败（loaded=false，后端挂了）时放行，交给页面自身兜底。
+  const toolRoute = baseToolRoute(to.path)
+  if (toolRoute) {
+    const access = await ensureVisibleTools()
+    if (access.loaded && !access.routes.includes(toolRoute)) {
+      return { path: '/tool-unavailable', query: { route: toolRoute, from: to.fullPath } }
+    }
   }
 
   return true

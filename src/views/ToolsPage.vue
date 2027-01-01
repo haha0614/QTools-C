@@ -43,6 +43,8 @@ const CATEGORY_ALIAS = { video: 'media' }
 const CATEGORY_BY_ID = { 1: 'text', 2: 'text', 3: 'security', 5: 'encode', 6: 'encode', 7: 'dev', 8: 'dev', 9: 'media', 10: 'media' }
 
 // 内置兜底数据：接口不可用时使用，id 与后端 tool_info 对齐以便沿用 id → 分类映射
+// 2027-01-01 工具可见权限：只保留 7 个离线工具（纯浏览器运算）。在线工具（去水印 9 / 每日大赛 10）从兜底里拿掉——
+// 它们后端挂了本来也用不了，而且可能在后台被设成「指定用户」，静态兜底不能绕过可见性把入口放出来。
 const FALLBACK_TOOLS = [
   { id: 1, toolName: 'JSON格式化工具', toolDesc: 'JSON格式化、压缩、语法校验', toolRoute: '/tool/json', icon: 'Document', category: 'text', sort: 1 },
   { id: 2, toolName: '文本字数统计', toolDesc: '统计汉字、字符、行数，可清除空格', toolRoute: '/tool/text-count', icon: 'EditPen', category: 'text', sort: 2 },
@@ -50,9 +52,7 @@ const FALLBACK_TOOLS = [
   { id: 5, toolName: '时间戳转换', toolDesc: 'Unix 时间戳与日期双向转换', toolRoute: '/tool/timestamp', icon: 'Clock', category: 'encode', sort: 5 },
   { id: 6, toolName: 'Base64 / URL 编解码', toolDesc: 'Base64、URL、HTML 实体互转', toolRoute: '/tool/codec', icon: 'Switch', category: 'encode', sort: 6 },
   { id: 7, toolName: '正则测试', toolDesc: '实时匹配高亮、捕获组与替换预览', toolRoute: '/tool/regex', icon: 'Search', category: 'dev', sort: 7 },
-  { id: 8, toolName: 'Cron 表达式解析', toolDesc: '看懂 5 字段 cron 与执行时间', toolRoute: '/tool/cron', icon: 'Timer', category: 'dev', sort: 8 },
-  { id: 9, toolName: '抖音去水印', toolDesc: '粘贴抖音链接，取回无水印原片', toolRoute: '/tool/watermark', icon: 'Download', category: 'media', sort: 9 },
-  { id: 10, toolName: '每日大赛', toolDesc: '去广告，按分类与标签浏览内容', toolRoute: '/tool/mrds', icon: 'VideoPlay', category: 'media', sort: 10 }
+  { id: 8, toolName: 'Cron 表达式解析', toolDesc: '看懂 5 字段 cron 与执行时间', toolRoute: '/tool/cron', icon: 'Timer', category: 'dev', sort: 8 }
 ]
 
 // ========== 响应式状态 ==========
