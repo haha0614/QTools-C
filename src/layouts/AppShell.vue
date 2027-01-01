@@ -265,6 +265,19 @@ const currentToolCategory = computed(() => {
   return typeof raw === 'string' && isKnownCategory(raw) ? raw : 'all'
 })
 
+// 2027-01-01 子项选中底滑块：选中底不再画在子项自身上，而是单独一层绝对定位指示块，
+// 点击侧栏子项切换分类时 transform 从旧子项滑到新子项（子项高 30px + gap 2px = 32px 步进，与 CSS 对应）
+const toolCategoryIndicatorIndex = computed(() =>
+  toolCategoryItems.value.findIndex((item) => item.key === currentToolCategory.value)
+)
+const toolCategoryIndicatorStyle = computed(() => {
+  const idx = toolCategoryIndicatorIndex.value
+  return {
+    transform: `translateY(${Math.max(0, idx) * 32}px)`,
+    opacity: idx >= 0 ? 1 : 0
+  }
+})
+
 // 子项默认收起；点「工具」文字/图标本身切换展开/收起（纯按钮，不跳页、无箭头）；
 // 直接深链 /tools 或 /tools?category=xxx 时自动展开，保证当前选中的子项看得见
 const toolsExpanded = ref(false)
@@ -503,6 +516,12 @@ onBeforeUnmount(() => {
                   aria-label="工具分类"
                   :aria-hidden="!toolsExpanded"
                 >
+                  <!-- 选中底滑块：仅一层，切子项时滑过去；子项自身只负责文字/交互 -->
+                  <span
+                    class="qt-rail__subnav-indicator"
+                    :style="toolCategoryIndicatorStyle"
+                    aria-hidden="true"
+                  />
                   <RouterLink
                     v-for="cat in toolCategoryItems"
                     :key="cat.key"
@@ -891,7 +910,25 @@ onBeforeUnmount(() => {
     background-color: var(--qt-border);
   }
 }
+/* 选中底滑块：位置由 JS 按 active index * 32px（30 高 + 2 gap）算 translateY，top 3px 对齐首项 margin-top。
+   宽度与子项 pill 一致（left 26px 起，不盖 20px 处引导线），切分类时平滑滑动 */
+.qt-rail__subnav-indicator {
+  position: absolute;
+  top: 3px;
+  left: 26px;
+  right: 0;
+  z-index: 0;
+  height: 30px;
+  border-radius: 7px;
+  background-color: var(--qt-primary-soft);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.16s ease;
+  will-change: transform;
+}
 .qt-rail__subitem {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   height: 30px;
@@ -909,12 +946,13 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   transition: background-color 0.16s, color 0.16s;
 
-  /* 上下留白放在子项 margin 上：subnav 自身 padding 为 0，收起 0fr 时高度才能严格为 0 */
-  &:first-child {
+  /* 上下留白放在子项 margin 上：subnav 自身 padding 为 0，收起 0fr 时高度才能严格为 0。
+     用 first-of-type/last-of-type 而不是 first-child（subnav 里第一个孩子是绝对定位的滑块 span） */
+  &:first-of-type {
     margin-top: 3px;
   }
 
-  &:last-child {
+  &:last-of-type {
     margin-bottom: 6px;
   }
 
@@ -928,8 +966,10 @@ onBeforeUnmount(() => {
     outline-offset: -2px;
   }
 
-  &.is-active {
-    background-color: var(--qt-primary-soft);
+  /* 选中底由 .qt-rail__subnav-indicator 滑动滑块承担，子项自身不再画底色，只变文字颜色/字重 */
+  &.is-active,
+  &.is-active:hover {
+    background-color: transparent;
     color: var(--qt-primary);
     font-weight: 600;
   }
@@ -1365,7 +1405,8 @@ onBeforeUnmount(() => {
 
 /* 系统开启「减少动态效果」时不做展开/收起过渡 */
 @media (prefers-reduced-motion: reduce) {
-  .qt-rail__subnav-wrap {
+  .qt-rail__subnav-wrap,
+  .qt-rail__subnav-indicator {
     transition: none;
   }
 }

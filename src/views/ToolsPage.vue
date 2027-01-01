@@ -203,8 +203,7 @@ onBeforeUnmount(() => {
     <!-- ===== 1. 标题行 + 排序 / 搜索 ===== -->
     <div class="section-head">
       <div class="section-title">
-        <!-- 2027-01-01：切分类时标题做轻微的上浮淡入（key 变化触发 CSS 动画，不阻塞路由切换） -->
-        <h1 :key="pageTitle" class="section-title__text">{{ pageTitle }}</h1>
+        <h1>{{ pageTitle }}</h1>
         <span class="count">{{ countText }}</span>
       </div>
       <div class="controls">
@@ -243,18 +242,12 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ===== 4. 单一网格：在线工具排前，不再分在线 / 离线区 ===== -->
-    <!-- 2027-01-01：按 category 做 key，点侧栏分类子项切换时整组重挂载并播放淡入上浮 + 逐卡错峰动画 -->
-    <div v-else-if="filteredTools.length" :key="`grid-${category}`" class="grid grid--switch">
-      <ToolCard
-        v-for="(tool, idx) in filteredTools"
-        :key="tool.id"
-        :tool="tool"
-        :style="{ '--switch-i': Math.min(idx, 4) }"
-      />
+    <div v-else-if="filteredTools.length" class="grid">
+      <ToolCard v-for="tool in filteredTools" :key="tool.id" :tool="tool" />
     </div>
 
     <!-- ===== 5. 空态 ===== -->
-    <div v-else :key="`empty-${category}`" class="empty empty--switch">
+    <div v-else class="empty">
       <p class="empty__text">没有找到匹配的工具，换个关键词，或切回「全部」分类。</p>
       <button type="button" class="empty__btn" @click="resetFilters">清除筛选</button>
     </div>
@@ -292,14 +285,10 @@ onBeforeUnmount(() => {
   line-height: 1.35;
   letter-spacing: 0.01em;
 }
-.section-title__text {
-  animation: tools-title-in 0.22s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
-}
 .count {
   font-size: 12.5px;
   color: var(--qt-text-tertiary);
   font-variant-numeric: tabular-nums;
-  transition: color 0.18s ease;
 }
 .controls {
   display: flex;
@@ -383,34 +372,6 @@ onBeforeUnmount(() => {
   gap: 12px;
   margin-top: 16px;
 }
-/* 2027-01-01 分类切换动画：卡片淡入 + 上浮 8px，按 --switch-i 错峰 24ms（前 5 张封顶 96ms） */
-.grid--switch :deep(.tool-card-wrap) {
-  animation: tools-card-in 0.24s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
-  animation-delay: calc(var(--switch-i, 0) * 24ms);
-}
-.empty--switch {
-  animation: tools-card-in 0.22s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
-}
-@keyframes tools-title-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes tools-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 .tool-skeleton {
   padding: 14px 16px;
   border: 1px solid var(--qt-border);
@@ -462,15 +423,6 @@ onBeforeUnmount(() => {
     flex: 1 1 180px;
     width: auto;
     min-width: 0;
-  }
-}
-
-/* 系统开启「减少动态效果」时不做切换动画 */
-@media (prefers-reduced-motion: reduce) {
-  .section-title__text,
-  .grid--switch :deep(.tool-card-wrap),
-  .empty--switch {
-    animation: none !important;
   }
 }
 </style>
