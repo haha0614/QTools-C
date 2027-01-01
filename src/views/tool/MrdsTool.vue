@@ -151,10 +151,8 @@ const seenIds = ref(new Set())
 const userFilter = ref('')
 /** 有内容的日期集合（yyyy-MM-dd）：选择器据此把空日期置灰 */
 const dateHave = computed(() => new Set((facets.dates || []).map((x) => String(x.date || x.DATE || ''))))
-/** 首页精选（源站编辑挑的那批）。折叠时只露前 10 条，展开显示全部 */
-const FEATURED_COLLAPSED = 10
+/** 首页精选（源站编辑挑的那批），全部直接展示 */
 const featured = ref([])
-const featuredOpen = ref(false)
 /** 分类页顶部置顶（每日大赛那条 feed 的前 3 条） */
 const pinned = ref([])
 
@@ -2292,7 +2290,6 @@ function openFullPage() {
   goFullPage(top ? top.row : detail.row, parent ? { from: parent.id, index: top.index, total: top.total } : null)
 }
 
-const visibleFeatured = computed(() => (featuredOpen.value ? featured.value : featured.value.slice(0, FEATURED_COLLAPSED)))
 const canShowMore = computed(() => rows.value.length < total.value)
 
 /**
@@ -2865,25 +2862,17 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date" :disabled="loading" @click="backToLatest">回到最新</button>
       </div>
 
-      <!-- 编辑精选：源站首页那批编辑精选（和分类 feed 不重叠），横向滑，可展开 -->
+      <!-- 编辑精选：源站首页那批编辑精选（和分类 feed 不重叠），全部直接展示 -->
       <section v-if="featured.length && !hasActiveFilter" class="mr-featured">
         <header class="band-head">
           <div class="band-title">
             <el-icon :size="16" class="band-ico"><MagicStick /></el-icon>
             <h2>编辑精选</h2>
           </div>
-          <button
-            v-if="featured.length > FEATURED_COLLAPSED"
-            type="button"
-            class="link-btn"
-            @click="featuredOpen = !featuredOpen"
-          >
-            {{ featuredOpen ? '收起' : '查看全部 ' + featured.length + ' 条' }}
-          </button>
         </header>
         <div class="feat-strip">
           <article
-            v-for="row in visibleFeatured"
+            v-for="row in featured"
             :key="row.id"
             class="fcard"
             @click="openDetail(row)"
@@ -3839,10 +3828,8 @@ watch(calOpen, (open) => {
 .band-title h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
 .band-ico { color: var(--qt-primary); }
 .list-head .band-title h2 { font-size: 20px; }
-.link-btn { flex: none; border: 0; background: transparent; font-size: 12.5px; color: var(--qt-primary); padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
-.link-btn:hover { background: var(--qt-primary-soft); }
-.feat-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; scrollbar-color: var(--qt-border-strong) transparent; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); }
-.fcard { flex: 0 0 132px; cursor: pointer; }
+.feat-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px 10px; padding: 2px 2px 4px; }
+.fcard { min-width: 0; cursor: pointer; }
 .fcover { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: var(--qt-radius-md); overflow: hidden; background: var(--qt-bg-subtle); }
 .fcover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s ease; }
 .fcard:hover .fcover img { transform: scale(1.04); }
