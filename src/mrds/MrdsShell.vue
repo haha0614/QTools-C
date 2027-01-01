@@ -20,8 +20,10 @@ import { useAuthDialog } from '@/composables/useAuthDialog'
 import { useAccountDialog } from '@/composables/useAccountDialog'
 import { useTheme } from '@/composables/useTheme'
 import { useToolAccess } from '@/composables/useToolAccess'
+import { isNativeShell, openServerPicker } from './nativeShell'
 
 const MRDS_TOOL_ROUTE = '/tool/mrds'
+const nativeShell = isNativeShell()
 
 const { state, doLogout } = useAppAuth()
 const { openAuthDialog } = useAuthDialog()
@@ -113,6 +115,15 @@ async function onSwitchAccount() {
         <span class="mrds-brand__text">QTools</span>
       </RouterLink>
       <span class="mrds-header__spacer" />
+      <button
+        v-if="nativeShell"
+        class="mrds-switch"
+        type="button"
+        title="切换设备"
+        aria-label="切换设备"
+        data-testid="mrds-switch-server"
+        @click="openServerPicker()"
+      >切换设备</button>
       <button
         class="mrds-iconbtn"
         type="button"
@@ -240,6 +251,30 @@ async function onSwitchAccount() {
   outline-offset: 2px;
 }
 
+.mrds-switch {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--qt-border);
+  border-radius: var(--qt-radius-pill);
+  background-color: transparent;
+  color: var(--qt-text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.16s, color 0.16s, background-color 0.16s;
+}
+.mrds-switch:hover {
+  border-color: var(--qt-border-strong);
+  background-color: var(--qt-bg-hover);
+  color: var(--qt-text-primary);
+}
+.mrds-switch:focus-visible {
+  outline: 2px solid var(--qt-primary);
+  outline-offset: 2px;
+}
+
 .mrds-login {
   height: 32px;
   padding: 0 14px;
@@ -332,6 +367,10 @@ async function onSwitchAccount() {
 @media (max-width: 480px) {
   .mrds-account__label {
     max-width: 72px;
+  }
+  .mrds-switch {
+    padding: 0 8px;
+    font-size: 11px;
   }
 }
 </style>
