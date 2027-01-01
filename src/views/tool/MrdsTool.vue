@@ -496,18 +496,20 @@ function isDateDisabled(d) {
   return !dateHave.value.has(ymd(d))
 }
 
-/** 上次浏览位置是多久以前（不设过期，所以必须写清时间） */
-const anchorAgo = computed(() => {
-  const at = lastAnchor.value && lastAnchor.value.at
-  if (!at) return '刚才'
+/** 「多久之前」：两条悬浮提示（上次看到 / 上次浏览）共用同一口径——不设过期，所以必须写清时间；<1 分钟或没有时间戳一律「刚刚」 */
+function agoText(at) {
+  if (!at) return '刚刚'
   const mins = Math.floor((Date.now() - at) / 60000)
-  if (mins < 1) return '刚才'
+  if (mins < 1) return '刚刚'
   if (mins < 60) return mins + ' 分钟前'
   const hours = Math.floor(mins / 60)
   if (hours < 24) return hours + ' 小时前'
   const days = Math.floor(hours / 24)
   return days < 30 ? days + ' 天前' : Math.floor(days / 30) + ' 个月前'
-})
+}
+
+/** 上次浏览位置（滚动锚点）是多久以前 */
+const anchorAgo = computed(() => agoText(lastAnchor.value && lastAnchor.value.at))
 
 const anchorTitle = computed(() => {
   const a = lastAnchor.value
@@ -537,17 +539,7 @@ async function jumpToAnchor() {
 }
 
 /** 「多久之前」：隔得越久越需要这个提示（不做 30 天过期，所以必须写清是什么时候的） */
-const lastSeenAgo = computed(() => {
-  const at = lastSeen.value && lastSeen.value.at
-  if (!at) return ''
-  const mins = Math.floor((Date.now() - at) / 60000)
-  if (mins < 1) return '刚刚'
-  if (mins < 60) return mins + ' 分钟前'
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return hours + ' 小时前'
-  const days = Math.floor(hours / 24)
-  return days < 30 ? days + ' 天前' : Math.floor(days / 30) + ' 个月前'
-})
+const lastSeenAgo = computed(() => agoText(lastSeen.value && lastSeen.value.at))
 
 const hotTags = computed(() => (facets.tags || []).slice(0, HOT_TAG_COUNT))
 const tagTotalDisplay = computed(() => Number(facets.tagTotal) || (facets.tags || []).length)
@@ -2832,19 +2824,19 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date" @click="loadFacets">重试</button>
       </div>
 
-      <!-- 悬浮提示（2026-12-31）：上次看到 / 上次浏览停在 改成 fixed 悬浮（左下角），不占文档流，出现时不再把下方内容顶跳 -->
+      <!-- 悬浮提示（2026-12-31；2027-01-01 统一格式）：上次看到 / 上次浏览 两条统一为「上次看到（X）：标题」句式 + 同宽 + 同按钮「回到那条」 -->
       <div v-if="lastSeen || lastAnchor" class="mr-float-stack" role="region" aria-label="浏览位置提示">
         <div v-if="lastSeen" class="mr-float-item" data-testid="float-last-seen">
-          <span class="mr-float-text">上次看到（{{ lastSeenAgo }}）：{{ lastSeen.title }}</span>
+          <span class="mr-float-text" :title="'上次看到（' + lastSeenAgo + '）：' + lastSeen.title">上次看到（{{ lastSeenAgo }}）：{{ lastSeen.title }}</span>
           <button type="button" class="mr-chip mr-chip-date" :disabled="locating" @click="gotoLastSeen">
             {{ locating ? '定位中…' : '回到那条' }}
           </button>
           <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissLastSeen">×</button>
         </div>
         <div v-if="lastAnchor" class="mr-float-item" data-testid="float-last-anchor">
-          <span class="mr-float-text">上次浏览停在 {{ anchorAgo }}：{{ anchorTitle }}</span>
+          <span class="mr-float-text" :title="'上次浏览（' + anchorAgo + '）：' + anchorTitle">上次浏览（{{ anchorAgo }}）：{{ anchorTitle }}</span>
           <button type="button" class="mr-chip mr-chip-date" :disabled="locating" @click="jumpToAnchor">
-            {{ locating ? '定位中…' : '回去' }}
+            {{ locating ? '定位中…' : '回到那条' }}
           </button>
           <button type="button" class="mr-chip mr-chip-date mr-resume-x" @click="dismissAnchor">×</button>
         </div>
@@ -3952,13 +3944,14 @@ watch(calOpen, (open) => {
 .mr-btn:hover { border-color: var(--qt-border-strong); color: var(--qt-text-primary); }
 .card.mr-hit, .row.mr-hit, .crow.mr-hit { outline: 2px solid var(--qt-primary); outline-offset: 2px; }
 
-/* ===== 悬浮提示条（2026-12-31）：上次看到 / 上次浏览停在 → fixed 悬浮左下，不占文档流、不再把下方内容顶跳 ===== */
-.mr-float-stack { position: fixed; left: calc(var(--qt-rail-w, 208px) + 20px); bottom: 20px; z-index: 58; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: min(460px, calc(100vw - var(--qt-rail-w, 208px) - 40px)); pointer-events: none; }
-.mr-float-item { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--qt-border); border-radius: var(--qt-radius-md); background: var(--qt-bg-elevated); box-shadow: var(--qt-shadow-pop); }
-.mr-float-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--qt-text-secondary); }
+/* ===== 悬浮提示条（2026-12-31；2027-01-01 加长+统一）：上次看到 / 上次浏览 → fixed 悬浮左下，不占文档流、不再把下方内容顶跳 ===== */
+/* 2027-01-01：宽 460 → 680；两条同宽（stack 定宽 + item 100% + align-items:stretch）；文本由单行截断改为最多两行（窄屏本来就顶满屏宽，靠第二行多露一截标题） */
+.mr-float-stack { position: fixed; left: calc(var(--qt-rail-w, 208px) + 20px); bottom: 20px; z-index: 58; display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: min(680px, calc(100vw - var(--qt-rail-w, 208px) - 40px)); pointer-events: none; }
+.mr-float-item { pointer-events: auto; display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--qt-border); border-radius: var(--qt-radius-md); background: var(--qt-bg-elevated); box-shadow: var(--qt-shadow-pop); }
+.mr-float-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--qt-text-secondary); }
 .mr-float-item .mr-chip { flex: 0 0 auto; white-space: nowrap; }
 @media (max-width: 1023.98px) {
-  .mr-float-stack { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+  .mr-float-stack { left: 12px; right: 12px; bottom: 12px; width: auto; }
 }
 /* ===== 已浏览竖线（2026-12-31 终版）：挂在列表容器右侧（绝对定位），与列表等高、随无限加载延长；按行染色 ===== */
 .mr-listwrap { position: relative; }
