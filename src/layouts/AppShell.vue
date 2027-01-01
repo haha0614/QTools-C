@@ -31,7 +31,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 // 图标按名显式导入（本项目没有 unplugin-auto-import，模板里不能凭空出现组件名）
-import { ArrowDown, Download, Film, House, Menu, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
+import { Download, Film, House, Menu, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
 import BrandMark from '@/components/BrandMark.vue'
 // P5.70：全局登录悬浮窗（全站只挂这一次）+ 它的开关单例
 import AuthLoginDialog from '@/components/AuthLoginDialog.vue'
@@ -51,8 +51,8 @@ import { useAccountDialog } from '@/composables/useAccountDialog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 // 2027-01-01 工具可见权限：侧栏里指向 /tool/* 的入口必须按可见清单隐藏（无权限 = 完全不可见）
 import { useToolAccess } from '@/composables/useToolAccess'
-// 2027-01-01 侧栏「全部工具」分类子项：从可见工具里推出有工具的分类（顺序 / 文案与全部工具页同一口径）
-import { categoriesOfTools } from '@/utils/toolCategories'
+// 2027-01-01 侧栏「工具」分类子项：从可见工具里推出有工具的分类（顺序 / 文案与全部工具页同一口径）
+import { categoriesOfTools, isKnownCategory } from '@/utils/toolCategories'
 
 const route = useRoute()
 const router = useRouter()
@@ -202,8 +202,8 @@ const NAV_GROUPS = [
     items: [
       { to: '/', label: '首页', icon: House },
       // 独立页面 /tools（首页 Hero 的「开始使用」仍走 /#tools 锚点，与侧栏无关）
-      // expandable：下方挂分类子项（文本 / 编码 / 安全 / 开发 / 媒体，仅显示有可见工具的分类）
-      { to: '/tools', label: '全部工具', icon: Menu, expandable: 'tool-categories' },
+      // 2027-01-01：改名「工具」= 纯展开/收起按钮（不跳页、无箭头）；子项「全部」+ 有可见工具的分类
+      { to: '/tools', label: '工具', icon: Menu, expandable: 'tool-categories' },
       // 2027-01-01：去水印提升为一级入口（与每日大赛同级；后台设为不可见时同样整项隐藏）
       { to: '/tool/watermark', label: '去水印', icon: Download, online: true },
       // P6.111：内容聚合工具（承载页是我们自己的，内容来自源站）—— 单独给一个入口，
@@ -244,34 +244,33 @@ function isActive(item) {
   return isNavActive(item, normalizedPath.value)
 }
 
-/* ================================================================ 全部工具 · 分类子项（2027-01-01） */
-// 侧栏子项只列「有可见工具」的分类：匿名 8 个公开工具 → 文本/编码/安全/开发/媒体（「生成」无工具不显示）；
-// 后台调整可见范围后，清单重拉（加载 / 登录刷新）会自然跟着变。清单没拿到时不猜分类。
+/* ================================================================ 工具 · 分类子项（2027-01-01） */
+// 侧栏子项 = 固定「全部」+ 只列「有可见工具」的分类：匿名 8 个公开工具 → 全部/文本/编码/安全/开发/媒体
+// （「生成」无工具不显示）；后台调整可见范围后，清单重拉（加载 / 登录刷新）会自然跟着变。
+// 清单没拿到时仍保留「全部」入口，不让 /tools 在侧栏失联。
 const toolCategoryItems = computed(() => {
-  if (!toolAccessState.loaded) return []
-  return categoriesOfTools(toolAccessState.items).map((c) => ({
-    key: c.key,
-    label: c.label,
-    to: { path: '/tools', query: { category: c.key } }
-  }))
+  const items = [{ key: 'all', label: '全部', to: { path: '/tools' } }]
+  if (toolAccessState.loaded) {
+    for (const c of categoriesOfTools(toolAccessState.items)) {
+      items.push({ key: c.key, label: c.label, to: { path: '/tools', query: { category: c.key } } })
+    }
+  }
+  return items
 })
 
-// URL ?category=<key> 是否合法且当前确实在 /tools（分类子项高亮 / 页面同步都认这一份）
+// 当前选中分类：在 /tools 时无 category（或非法值）归「全部」，否则按 ?category=<key>；不在 /tools 返回空串
 const currentToolCategory = computed(() => {
   if (normalizedPath.value !== '/tools') return ''
   const raw = Array.isArray(route.query.category) ? route.query.category[0] : route.query.category
-  return typeof raw === 'string' && toolCategoryItems.value.some((c) => c.key === raw) ? raw : ''
+  return typeof raw === 'string' && isKnownCategory(raw) ? raw : 'all'
 })
 
-// 分类子项默认收起；点「全部工具」进入全部（/tools 无 category）并展开；行尾箭头单独收起/展开
+// 子项默认收起；点「工具」文字/图标本身切换展开/收起（纯按钮，不跳页、无箭头）；
+// 直接深链 /tools 或 /tools?category=xxx 时自动展开，保证当前选中的子项看得见
 const toolsExpanded = ref(false)
-function onToolsParentClick() {
-  toolsExpanded.value = true
-}
 function toggleToolsExpanded() {
   toolsExpanded.value = !toolsExpanded.value
 }
-// 直接深链到 /tools?category=xxx（或从别处跳来）时自动展开，保证当前选中的子项看得见
 watch(
   currentToolCategory,
   (key) => {
@@ -476,37 +475,24 @@ onBeforeUnmount(() => {
       <nav id="qt-rail-nav" class="qt-rail__nav" aria-label="主导航">
         <div v-for="group in navGroups" :key="group.title" class="qt-rail__group">
           <template v-for="item in group.items" :key="item.to">
-            <!-- 2027-01-01：全部工具 = 可展开父项；子项是「有可见工具」的分类（默认收起，点全部工具进入全部并展开） -->
+            <!-- 2027-01-01：「工具」= 纯展开/收起按钮（不跳页、无箭头）；子项 = 全部 + 有可见工具的分类 -->
             <div v-if="item.expandable === 'tool-categories'" class="qt-rail__branch">
-              <div class="qt-rail__branch-head">
-                <RouterLink
-                  class="qt-rail__link qt-rail__link--parent"
-                  :class="{
-                    'is-active': isActive(item) && !currentToolCategory,
-                    'is-section-active': isActive(item) && !!currentToolCategory
-                  }"
-                  :to="item.to"
-                  :title="item.label"
-                  @click="onToolsParentClick"
-                >
-                  <el-icon class="qt-rail__icon" :size="18"><component :is="item.icon" /></el-icon>
-                  <span class="qt-rail__label">{{ item.label }}</span>
-                </RouterLink>
-                <button
-                  v-if="toolCategoryItems.length"
-                  type="button"
-                  class="qt-rail__caret"
-                  :class="{ 'is-expanded': toolsExpanded }"
-                  :aria-expanded="toolsExpanded"
-                  :aria-label="toolsExpanded ? '收起工具分类' : '展开工具分类'"
-                  :title="toolsExpanded ? '收起分类' : '展开分类'"
-                  @click.stop="toggleToolsExpanded"
-                >
-                  <el-icon :size="12"><ArrowDown /></el-icon>
-                </button>
-              </div>
+              <button
+                type="button"
+                class="qt-rail__link qt-rail__link--button"
+                :class="{ 'is-section-active': isActive(item) }"
+                :aria-expanded="toolsExpanded"
+                aria-controls="qt-rail-tool-cats"
+                :title="item.label"
+                data-testid="rail-tools-toggle"
+                @click="toggleToolsExpanded"
+              >
+                <el-icon class="qt-rail__icon" :size="18"><component :is="item.icon" /></el-icon>
+                <span class="qt-rail__label">{{ item.label }}</span>
+              </button>
               <div
-                v-show="toolsExpanded && toolCategoryItems.length"
+                v-show="toolsExpanded"
+                id="qt-rail-tool-cats"
                 class="qt-rail__subnav"
                 role="group"
                 aria-label="工具分类"
@@ -839,50 +825,8 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-/* 2027-01-01 全部工具 · 分类子项：父项 + 行尾展开按钮 + 缩进子项（文字与父项标题左对齐：12+18+10=40px） */
-.qt-rail__branch-head {
-  position: relative;
-}
-.qt-rail__link--parent {
-  padding-right: 32px;
-}
-.qt-rail__caret {
-  position: absolute;
-  top: 50%;
-  right: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: 7px;
-  background-color: transparent;
-  color: var(--qt-text-tertiary);
-  cursor: pointer;
-  transform: translateY(-50%);
-  transition: background-color 0.16s, color 0.16s;
-
-  &:hover {
-    background-color: var(--qt-bg-subtle);
-    color: var(--qt-text-primary);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--qt-primary);
-    outline-offset: 1px;
-  }
-
-  .el-icon {
-    transition: transform 0.18s ease;
-  }
-
-  &.is-expanded .el-icon {
-    transform: rotate(180deg);
-  }
-}
-/* 当前在某个分类子页时：父项不做整块高亮，只保留「所在分区」的主色图标 + 加粗，选中感交给子项 */
+/* 2027-01-01 工具 · 分类子项：「工具」是纯展开/收起按钮（无箭头），子项缩进（文字与父项标题左对齐：12+18+10=40px） */
+/* 当前在工具页（含分类子页）时：「工具」父项不做整块高亮，只保留「所在分区」的主色图标 + 加粗，选中感交给子项 */
 .qt-rail__link.is-section-active {
   color: var(--qt-text-primary);
   font-weight: 600;
@@ -1153,8 +1097,7 @@ onBeforeUnmount(() => {
     padding: 4px 0 18px;
   }
 
-  /* 收起态只留一级图标：分类子项与展开箭头都藏掉（展开侧栏后状态照旧保留） */
-  .qt-shell.is-collapsed .qt-rail__caret,
+  /* 收起态只留一级图标：分类子项藏掉（展开侧栏后状态照旧保留） */
   .qt-shell.is-collapsed .qt-rail__subnav {
     display: none;
   }

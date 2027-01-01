@@ -1,6 +1,7 @@
 <!--
   ToolsPage.vue —— 「全部工具」独立页面（/tools）
-  结构对齐首页 v3.1：标题 + 计数 / 排序 + 搜索 → 分类 chips → 单一工具网格（在线排前，不再分在线/离线区）→ 空态
+  结构对齐首页 v3.1：标题（随当前分类变化）+ 计数 / 排序 + 搜索 → 单一工具网格（在线排前，不再分在线/离线区）→ 空态
+  分类切换来源：侧栏「工具」子项（URL ?category=<key>；2027-01-01 起页内分类 chips 已去掉）
   卡片：ToolCard.vue（与首页同一套 v3 卡片）；描述短文案与首页共用 @/utils/toolCopy
   外壳：全站导航与内容区留白由 AppShell 承载；本页内容宽封顶 1400px 居中（与首页一致）。
   数据：onMounted 调用 @/api/tool.js 的 getToolList()（GET /toolInfo/list）；失败时提示并回退 FALLBACK_TOOLS。
@@ -17,16 +18,10 @@ import { isOfflineTool } from '@/utils/serviceCatalog'
 import { useBackendHealth } from '@/composables/useBackendHealth'
 import { useToolFavorites } from '@/composables/useToolFavorites'
 import { shortToolDesc } from '@/utils/toolCopy' // 首页 / 全部工具页共用的短描述
-// 2027-01-01 侧栏「全部工具」分类子项：分类 key / 文案 / 归一规则与侧栏共用一份
-import { TOOL_CATEGORIES, isKnownCategory, resolveToolCategory } from '@/utils/toolCategories'
+// 2027-01-01 侧栏「工具」分类子项：分类 key / 文案 / 归一规则与侧栏共用一份
+import { categoryLabel, isKnownCategory, resolveToolCategory } from '@/utils/toolCategories'
 
 // ========== 常量 ==========
-// 分类 chips：key 与 normalizeTool 计算出的 category 对应（「全部」+ 标准分类）
-const CATEGORIES = [
-  { key: 'all', label: '全部' },
-  ...TOOL_CATEGORIES
-]
-
 // 排序选项：默认与首页一致（在线工具排前），另可按最近添加 / 名称
 const SORT_OPTIONS = [
   { key: 'default', label: '默认排序' },
@@ -57,18 +52,28 @@ const { loadToolFavorites } = useToolFavorites()
 const route = useRoute()
 const router = useRouter()
 const keyword = ref('') // 搜索关键词
-// 当前分类：从 URL ?category=<key> 初始化，侧栏分类子项 / 分类 chips / 刷新 / 分享都走同一份 query
+// 当前分类：从 URL ?category=<key> 初始化，侧栏分类子项 / 刷新 / 分享都走同一份 query
 const categoryFromQuery = () => {
   const raw = Array.isArray(route.query.category) ? route.query.category[0] : route.query.category
   return typeof raw === 'string' && isKnownCategory(raw) ? raw : 'all'
 }
 const category = ref(categoryFromQuery()) // 当前分类
-// 侧栏点分类子项只改 query（同路径），这里跟着同步；点 chips 写回 URL，侧栏高亮随之联动
+// 侧栏点分类子项只改 query（同路径），这里跟着同步
 watch(
   () => route.query.category,
   () => {
     category.value = categoryFromQuery()
   }
+)
+// 页面标题随分类变化：全部 →「全部工具」，其余 →「文本工具 / 编码工具 / 安全工具 / 开发工具 / 媒体工具 …」
+const pageTitle = computed(() => (category.value === 'all' ? '全部工具' : `${categoryLabel(category.value)}工具`))
+// 浏览器标签标题同步（路由 afterEach 只会设 meta.title='全部工具'，这里按当前分类纠正）
+watch(
+  pageTitle,
+  (title) => {
+    if (typeof document !== 'undefined') document.title = title
+  },
+  { immediate: true }
 )
 const selectCategory = (key) => {
   category.value = key
@@ -198,7 +203,7 @@ onBeforeUnmount(() => {
     <!-- ===== 1. 标题行 + 排序 / 搜索 ===== -->
     <div class="section-head">
       <div class="section-title">
-        <h1>全部工具</h1>
+        <h1>{{ pageTitle }}</h1>
         <span class="count">{{ countText }}</span>
       </div>
       <div class="controls">
@@ -219,21 +224,6 @@ onBeforeUnmount(() => {
           />
         </label>
       </div>
-    </div>
-
-    <!-- ===== 2. 分类 chips（与首页同款，窄屏自动换行） ===== -->
-    <div class="chips" role="group" aria-label="工具分类">
-      <button
-        v-for="item in CATEGORIES"
-        :key="item.key"
-        type="button"
-        class="chip"
-        :class="{ 'is-active': category === item.key }"
-        :aria-pressed="category === item.key"
-        @click="selectCategory(item.key)"
-      >
-        {{ item.label }}
-      </button>
     </div>
 
     <!-- 接口失败提示：下方仍渲染兜底；后端整体 offline 时不重复刷这条（顶部提示条已说明） -->
@@ -368,40 +358,6 @@ onBeforeUnmount(() => {
 }
 .search-box input::placeholder {
   color: var(--qt-text-tertiary);
-}
-
-/* ===== 2. 分类 chips（与首页同款：选中 = 反色胶囊） ===== */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 14px;
-}
-.chip {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--qt-radius-pill);
-  background: var(--qt-bg-card);
-  border: 1px solid var(--qt-border);
-  color: var(--qt-text-secondary);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-}
-.chip:hover {
-  color: var(--qt-text-primary);
-  border-color: var(--qt-border-strong);
-}
-.chip:focus-visible {
-  outline: 2px solid var(--qt-primary);
-  outline-offset: 2px;
-}
-.chip.is-active {
-  background: var(--qt-text-primary);
-  border-color: transparent;
-  color: var(--qt-bg-page);
-  font-weight: 600;
 }
 
 /* 失败提示 */
