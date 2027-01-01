@@ -5,6 +5,38 @@
  *   { kind, url, capabilities, attach(videoEl) -> cleanup }
  * capabilities 用来做能力协商：quality 插件只有在 qualities 非空时才会挂载。
  */
+/**
+ * 给 hls.js 的原始 XHR 补上登录态：hls.js 不经过 axios 拦截器，
+ * 请求 /api/tool/web/hls/* 时不会自带 Authorization；工具设为「登录可见/指定用户」后
+ * 后端 @RequiresTool 会把这些请求当匿名拒掉（403 need_login），前端还误报成「源站地址已过期」重试 9 次。
+ * 只对同源请求加头，避免把 token 带给第三方地址。
+ */
+function applyAuthHeader(xhr, url) {
+  try {
+    if (typeof localStorage === 'undefined' || typeof location === 'undefined') return
+    const target = new URL(url, location.href)
+    if (target.origin !== location.origin) return
+    const token = localStorage.getItem('app.token')
+    if (!token) return
+    // hls.js 1.5 在调用 xhrSetup 时还没 open（readyState=0），未 open 的 XHR 不能 setRequestHeader；
+    // 先自己 open，hls.js 的 openAndSendXhr 看到 readyState=1 会跳过 open 直接设它自己的头并 send。
+    if (xhr.readyState === 0) xhr.open('GET', url, true)
+    xhr.setRequestHeader('Authorization', 'Bearer ' + token)
+  } catch (e) { /* 非浏览器环境或非法 URL，忽略 */ }
+}
+
+function responseTextOf(data) {
+  try {
+    const raw = data && data.response && data.response.data
+    if (!raw) return ''
+    if (typeof raw === 'string') return raw
+    if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+      return new TextDecoder('utf-8').decode(raw)
+    }
+  } catch (e) { /* 忽略 */ }
+  return ''
+}
+
 export function hlsSource(url, opts = {}) {
   const maxRetry = Number(opts.maxRetry ?? 9)
   const retryDelay = Number(opts.retryDelay ?? 2000)
@@ -27,7 +59,13 @@ export function hlsSource(url, opts = {}) {
         api.fail('当前浏览器不支持 HLS 播放')
         return () => {}
       }
-      const hls = new Hls({ enableWorker: true, lowLatencyMode: false, manifestLoadingMaxRetry: 1 })
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        manifestLoadingMaxRetry: 1,
+        // 每个清单/分片/密钥请求都会走这里，token 每次现读，重新登录后无需重建播放器
+        xhrSetup(xhr, reqUrl) { applyAuthHeader(xhr, reqUrl) }
+      })
       let retries = 0
       let disposed = false
       const timer = { id: 0 }
@@ -38,6 +76,20 @@ export function hlsSource(url, opts = {}) {
         const status = data.response && data.response.code
         if (status === 503) {
           api.fail('源站暂时无法访问，地址可能已更换；站点每 30 分钟自动同步新地址，稍后再试')
+          return
+        }
+        // 工具权限拒绝（403）：need_login / no_permission 等，重试也不会变，直接按后端 reason 给准确提示
+        if (status === 403) {
+          let msg = ''
+          let reason = ''
+          try {
+            const body = JSON.parse(responseTextOf(data) || '{}')
+            reason = body && body.reason ? String(body.reason) : ''
+            msg = body && body.msg ? String(body.msg) : ''
+          } catch (e) { /* 非 JSON 响应 */ }
+          if (reason === 'need_login') api.fail('登录状态已失效，请重新登录后再播放')
+          else if (reason === 'no_permission') api.fail('当前账号没有该工具的使用权限')
+          else api.fail(msg || '没有权限访问该播放地址')
           return
         }
         // 后端回 410 segment_gone = 重签证明源站这一帖只有 K 段，而我们要的是第 N(>=K) 段：
