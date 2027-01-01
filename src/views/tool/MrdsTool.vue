@@ -2862,7 +2862,7 @@ watch(calOpen, (open) => {
         <button type="button" class="mr-chip mr-chip-date" :disabled="loading" @click="backToLatest">回到最新</button>
       </div>
 
-      <!-- 编辑精选：源站首页那批编辑精选（和分类 feed 不重叠），全部直接展示 -->
+      <!-- 编辑精选：源站首页那批编辑精选（和分类 feed 不重叠），全部渲染在单行内横向滚动 -->
       <section v-if="featured.length && !hasActiveFilter" class="mr-featured">
         <header class="band-head">
           <div class="band-title">
@@ -3828,8 +3828,8 @@ watch(calOpen, (open) => {
 .band-title h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
 .band-ico { color: var(--qt-primary); }
 .list-head .band-title h2 { font-size: 20px; }
-.feat-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px 10px; padding: 2px 2px 4px; }
-.fcard { min-width: 0; cursor: pointer; }
+.feat-strip { display: flex; flex-wrap: nowrap; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; scrollbar-color: var(--qt-border-strong) transparent; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); }
+.fcard { flex: 0 0 132px; cursor: pointer; }
 .fcover { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: var(--qt-radius-md); overflow: hidden; background: var(--qt-bg-subtle); }
 .fcover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s ease; }
 .fcard:hover .fcover img { transform: scale(1.04); }
