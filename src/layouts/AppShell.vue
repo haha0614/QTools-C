@@ -202,7 +202,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/', label: '首页', icon: House },
       // 独立页面 /tools（首页 Hero 的「开始使用」仍走 /#tools 锚点，与侧栏无关）
-      // 2027-01-01：改名「工具」= 纯展开/收起按钮（不跳页、无箭头）；子项「全部」+ 有可见工具的分类
+      // 2027-01-01：改名「工具」（无箭头）；点击直接进入「全部」工具分类，已在「全部」展开态时点击收起/展开子项，子项「全部」+ 有可见工具的分类
       { to: '/tools', label: '工具', icon: Menu, expandable: 'tool-categories' },
       // 2027-01-01：去水印提升为一级入口（与每日大赛同级；后台设为不可见时同样整项隐藏）
       { to: '/tool/watermark', label: '去水印', icon: Download, online: true },
@@ -265,10 +265,21 @@ const currentToolCategory = computed(() => {
   return typeof raw === 'string' && isKnownCategory(raw) ? raw : 'all'
 })
 
-// 子项默认收起；点「工具」文字/图标本身切换展开/收起（纯按钮，不跳页、无箭头）；
-// 直接深链 /tools 或 /tools?category=xxx 时自动展开，保证当前选中的子项看得见
+// 子项默认收起；直接深链 /tools 或 /tools?category=xxx 时自动展开，保证当前选中的子项看得见
 const toolsExpanded = ref(false)
-function toggleToolsExpanded() {
+// 点一级「工具」：不在 /tools → 进入「全部」（/tools），进入后由 currentToolCategory watcher 自动展开；
+// 已在 /tools 但不是「全部」（如 ?category=text 或 ?category=all）→ 回到「全部」并保持展开；
+// 已在「全部」且展开 → 再次点击收起/展开子项（保留展开、收起能力）。
+function onToolsBranchClick() {
+  if (normalizedPath.value !== '/tools') {
+    if (route.fullPath !== '/tools') router.push('/tools')
+    return
+  }
+  if (currentToolCategory.value !== 'all' || route.fullPath !== '/tools') {
+    toolsExpanded.value = true
+    if (route.fullPath !== '/tools') router.push('/tools')
+    return
+  }
   toolsExpanded.value = !toolsExpanded.value
 }
 watch(
@@ -644,7 +655,7 @@ onBeforeUnmount(() => {
       <nav id="qt-rail-nav" ref="navRef" class="qt-rail__nav" aria-label="主导航">
         <div v-for="group in navGroups" :key="group.title" class="qt-rail__group">
           <template v-for="item in group.items" :key="item.to">
-            <!-- 2027-01-01：「工具」= 纯展开/收起按钮（不跳页、无箭头）；子项 = 全部 + 有可见工具的分类 -->
+            <!-- 2027-01-01：「工具」无箭头；点击直接进入「全部」工具分类（已在全部页时点击切换展开/收起）；子项 = 全部 + 有可见工具的分类 -->
             <div v-if="item.expandable === 'tool-categories'" class="qt-rail__branch">
               <button
                 type="button"
@@ -654,7 +665,7 @@ onBeforeUnmount(() => {
                 aria-controls="qt-rail-tool-cats"
                 :title="item.label"
                 data-testid="rail-tools-toggle"
-                @click="toggleToolsExpanded"
+                @click="onToolsBranchClick"
               >
                 <el-icon class="qt-rail__icon" :size="18"><component :is="item.icon" /></el-icon>
                 <span class="qt-rail__label">{{ item.label }}</span>
@@ -1053,7 +1064,7 @@ onBeforeUnmount(() => {
   box-shadow: none;
 }
 
-/* 2027-01-01 工具 · 分类子项：「工具」是纯展开/收起按钮（无箭头），子项缩进（文字与父项标题左对齐：12+18+10=40px） */
+/* 2027-01-01 工具 · 分类子项：「工具」无箭头，点击进入「全部」；子项缩进（文字与父项标题左对齐：12+18+10=40px） */
 /* 2027-01-01 加层级与动画：父项 14px/600 常驻主文本色（展开或所在分区时图标主色），子项 12.5px/400 次要色，
    左侧加一条竖向引导线（对齐父项图标中心 21px）；展开/收起用 grid-template-rows 0fr↔1fr 过渡 */
 .qt-rail__link.qt-rail__link--branch {
