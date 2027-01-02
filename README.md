@@ -55,11 +55,13 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 
 | 路径 | 说明 |
 | --- | --- |
-| `public/curation/` | 每日大赛人工策展用的编辑台（`index.html` / `edit.js` / `full.html` / `themes.json` 等），独立于 SPA |
+| `public/curation/` | 「隐秘在场」独立片单页（`index.html` / `candidates.html` / `edit.css` / `edit.js` / `full.html` / `themes.json` 等），由 `doc/curation/render.mjs` 生成，独立于 SPA；访客页不加载编辑资源，编辑需访问 `?edit=1` |
 | `public/favicon.svg`、`public/apple-touch-icon.png` | 站点图标 |
 | `public/ds-check.html` | 设计系统自检页 |
 
 `public/media/` 的 10 个手写媒体站文件已于 2026-12-09 删除，构建后 `dist/` 只剩 `assets/` 与 `curation/`。
+
+`public/curation/index.html` 与 `candidates.html` 由 `node QTools-C/doc/curation/render.mjs` 从 `doc/curation/data*.json` 生成，改完需同步到 `dist/curation/`。访客界面默认无编辑按钮/地址输入框，主题跟随每日大赛明暗令牌（浏览器跟随系统 + 手动三态记忆，Android 壳由原生主题推送驱动）；编辑模式在 URL 追加 `?edit=1` 后动态挂载 `edit.css` / `edit.js` 并注入「改 / 移出」按钮。`full.html` 仍由 `build-index.mjs` 生成并直接引用 `edit.css`。
 
 ## 技术栈
 
