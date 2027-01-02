@@ -61,7 +61,7 @@ QTools-C 是 QTools 项目里**面向普通用户**的前端站点，与若依�
 
 `public/media/` 的 10 个手写媒体站文件已于 2026-12-09 删除，构建后 `dist/` 只剩 `assets/` 与 `curation/`。
 
-`public/curation/index.html` 与 `candidates.html` 由 `node QTools-C/doc/curation/render.mjs` 从 `doc/curation/data*.json` 生成，改完需同步到 `dist/curation/`。访客界面默认无编辑按钮/地址输入框，主题跟随每日大赛明暗令牌（浏览器跟随系统 + 手动三态记忆，Android 壳由原生主题推送驱动）；编辑模式在 URL 追加 `?edit=1` 后动态挂载 `edit.css` / `edit.js` 并注入「改 / 移出」按钮。`full.html` 仍由 `build-index.mjs` 生成并直接引用 `edit.css`。
+`public/curation/index.html` 与 `candidates.html` 由 `node QTools-C/doc/curation/render.mjs` 从 `doc/curation/data*.json` 生成，改完需同步到 `dist/curation/`。访客界面默认无编辑按钮/地址输入框，主题跟随每日大赛明暗令牌（浏览器跟随系统 + 手动三态记忆，Android 壳由原生主题推送驱动）；编辑模式在 URL 追加 `?edit=1` 后动态挂载 `edit.css` / `edit.js` 并注入「改 / 移出」按钮。`full.html` 仍由 `build-index.mjs` 生成并直接引用 `edit.css`。站内片单/候选页的「返回每日大赛」在从 `/mrds` 同窗口进入（有上一页历史）时优先 `history.back()` 复用原列表页，直接打开或新标签仍按 `/mrds` 链接跳转。
 
 ## 技术栈
 

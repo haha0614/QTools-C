@@ -91,9 +91,10 @@ function buildHtml(data, opt) {
   const kinds = kindsOf(data);
   const site = !!opt.site;
   const editable = site && !!opt.page;
+  const smartBack = !!(opt.back && opt.back.smart);
 
   const back = opt.back
-    ? `<a class="back" href="${esc(opt.back.href)}" aria-label="返回${esc(opt.back.label)}" title="返回${esc(opt.back.label)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span class="back-txt">${esc(opt.back.label)}</span></a>`
+    ? `<a class="back" href="${esc(opt.back.href)}"${smartBack ? ' data-smart-back="1"' : ''} aria-label="返回${esc(opt.back.label)}" title="返回${esc(opt.back.label)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span class="back-txt">${esc(opt.back.label)}</span></a>`
     : '';
 
   const links = opt.links || [];
@@ -152,7 +153,7 @@ ${itemsHtml}
   const mobileLinks = links.length ? `<div class="mobile-links">${linkHtml('mobile-link')}</div>` : '';
 
   const footLinks = [
-    opt.back ? `<a href="${esc(opt.back.href)}">${esc(opt.back.label)}</a>` : '',
+    opt.back ? `<a href="${esc(opt.back.href)}"${smartBack ? ' data-smart-back="1"' : ''}>${esc(opt.back.label)}</a>` : '',
     ...links.map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`),
   ].filter(Boolean).join(' · ');
 
@@ -698,6 +699,38 @@ ${sectionsHtml}
   var DATE_LABEL = ${JSON.stringify(opt.dateLabel || '更新于')};
   var GENERATED = ${JSON.stringify(data.generated)};
   var EDITABLE = ${editable ? 'true' : 'false'};
+  var SMART_BACK = ${smartBack ? 'true' : 'false'};
+
+  // 从每日大赛列表点进本页时（同窗口返回），优先 history.back() 复用原列表页，
+  // 避免整页重载先闪一帧；直接打开/新标签/来自其他页面则仍走 href 兜底。
+  var cameFromMrds = false;
+  if (SMART_BACK && window.history && window.history.length > 1) {
+    try {
+      if (document.referrer) {
+        var refUrl = new URL(document.referrer);
+        if (refUrl.origin === location.origin && (refUrl.pathname === '/mrds' || refUrl.pathname === '/mrds/')) cameFromMrds = true;
+      }
+      if (!cameFromMrds && window.sessionStorage && sessionStorage.getItem('ms.curation.fromMrds') === '1') cameFromMrds = true;
+    } catch (e) {}
+  }
+  if (SMART_BACK) {
+    try { if (window.sessionStorage) sessionStorage.removeItem('ms.curation.fromMrds'); } catch (e) {}
+  }
+  if (cameFromMrds) {
+    Array.prototype.forEach.call(document.querySelectorAll('a[data-smart-back]'), function (link) {
+      link.addEventListener('click', function (ev) {
+        if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        var fallback = link.getAttribute('href') || '/mrds';
+        var left = false;
+        window.addEventListener('pagehide', function () { left = true; }, { once: true });
+        history.back();
+        window.setTimeout(function () {
+          if (!left && !document.hidden) location.href = fallback;
+        }, 400);
+      });
+    });
+  }
 
   var q = document.getElementById('q');
   var qClear = document.getElementById('qClear');
@@ -929,7 +962,7 @@ const mainSite = buildHtml(main, {
   dateLabel: '更新于',
   page: 'main',
   lead: '按情境整理的专题片单：隔墙、墙洞、桌下、夫前、电话里、不知情……整行可点，站内条目进详情页，只有源站链接的条目跳源站。',
-  back: { href: '/mrds', label: '每日大赛' },
+  back: { href: '/mrds', label: '每日大赛', smart: true },
   links: [
     ...(candTotal ? [{ href: '/curation/candidates.html', label: '候选取', badge: candTotal }] : []),
     ...(fullTotal ? [{ href: '/curation/full.html', label: '全量索引', badge: fullTotal }] : []),
@@ -946,7 +979,7 @@ const candSite = buildHtml(cand, {
   dateLabel: '生成于',
   page: 'cand',
   lead: '外部站检索命中的候选，按关键词自动分桶，<b>未人工复核</b>——里面会有“眼罩当盲人”“综艺整蛊”这类噪声。看中哪条再挪进主片单。',
-  back: { href: '/mrds', label: '每日大赛' },
+  back: { href: '/mrds', label: '每日大赛', smart: true },
   links: [
     { href: '/curation/', label: '片单', badge: count(main) },
     ...(fullTotal ? [{ href: '/curation/full.html', label: '全量索引', badge: fullTotal }] : []),

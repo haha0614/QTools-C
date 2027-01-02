@@ -3142,6 +3142,38 @@
   var DATE_LABEL = "生成于";
   var GENERATED = "2026-11-25";
   var EDITABLE = false;
+  var SMART_BACK = false;
+
+  // 从每日大赛列表点进本页时（同窗口返回），优先 history.back() 复用原列表页，
+  // 避免整页重载先闪一帧；直接打开/新标签/来自其他页面则仍走 href 兜底。
+  var cameFromMrds = false;
+  if (SMART_BACK && window.history && window.history.length > 1) {
+    try {
+      if (document.referrer) {
+        var refUrl = new URL(document.referrer);
+        if (refUrl.origin === location.origin && (refUrl.pathname === '/mrds' || refUrl.pathname === '/mrds/')) cameFromMrds = true;
+      }
+      if (!cameFromMrds && window.sessionStorage && sessionStorage.getItem('ms.curation.fromMrds') === '1') cameFromMrds = true;
+    } catch (e) {}
+  }
+  if (SMART_BACK) {
+    try { if (window.sessionStorage) sessionStorage.removeItem('ms.curation.fromMrds'); } catch (e) {}
+  }
+  if (cameFromMrds) {
+    Array.prototype.forEach.call(document.querySelectorAll('a[data-smart-back]'), function (link) {
+      link.addEventListener('click', function (ev) {
+        if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        var fallback = link.getAttribute('href') || '/mrds';
+        var left = false;
+        window.addEventListener('pagehide', function () { left = true; }, { once: true });
+        history.back();
+        window.setTimeout(function () {
+          if (!left && !document.hidden) location.href = fallback;
+        }, 400);
+      });
+    });
+  }
 
   var q = document.getElementById('q');
   var qClear = document.getElementById('qClear');
